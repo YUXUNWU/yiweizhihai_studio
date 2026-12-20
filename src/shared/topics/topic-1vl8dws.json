@@ -1,0 +1,297 @@
+{
+  "slug": "topic-1vl8dws",
+  "title": "历史可视化：四渡赤水",
+  "mode": "xhs",
+  "model_id": "@cf/openai/gpt-oss-120b",
+  "depth": "deep",
+  "summary": "历史可视化：四渡赤水 的可视化学习页：以小红书模式组织 7 个章节，使用点按、拖动、状态迁移、逐帧播放与分步演示等交互，把抽象概念变成可操作、可讲解、可录制的知识画面；每章附来源与讲稿锚点。 研究通道：offline-fallback。",
+  "tags": [
+    "历史可视化：四渡赤水",
+    "小红书",
+    "可视化学习",
+    "知识视频"
+  ],
+  "chapters": [
+    {
+      "id": "ch-01",
+      "title": "历史可视化：四渡赤水 · 导读",
+      "component": "cover-card",
+      "props": {
+        "kicker": "知识卡片",
+        "takeaway": "历史可视化：四渡赤水 一句话结论",
+        "bullets": [
+          "要点一",
+          "要点二",
+          "要点三"
+        ]
+      },
+      "script": "第 1 章讲历史可视化：四渡赤水 · 导读。点开图形里的节点与按钮，边操作边说明历史可视化：四渡赤水在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=%E5%8E%86%E5%8F%B2%E5%8F%AF%E8%A7%86%E5%8C%96%EF%BC%9A%E5%9B%9B%E6%B8%A1%E8%B5%A4%E6%B0%B4",
+        "https://kafka.apache.org/documentation/#design",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-02",
+      "title": "历史可视化：四渡赤水 · 概念",
+      "component": "parameter-panel",
+      "props": {
+        "params": [
+          {
+            "key": "p1",
+            "label": "规模",
+            "min": 1,
+            "max": 12,
+            "value": 4
+          },
+          {
+            "key": "p2",
+            "label": "并发",
+            "min": 1,
+            "max": 12,
+            "value": 4
+          },
+          {
+            "key": "p3",
+            "label": "相对开销",
+            "min": 1,
+            "max": 12,
+            "value": 3,
+            "unit": "x"
+          }
+        ],
+        "analogy": "滑块像调音台，推动一个参数，其余指标会跟着变。"
+      },
+      "script": "第 2 章讲历史可视化：四渡赤水 · 概念。点开图形里的节点与按钮，边操作边说明历史可视化：四渡赤水在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=%E5%8E%86%E5%8F%B2%E5%8F%AF%E8%A7%86%E5%8C%96%EF%BC%9A%E5%9B%9B%E6%B8%A1%E8%B5%A4%E6%B0%B4",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-03",
+      "title": "历史可视化：四渡赤水 · 结构",
+      "component": "concept-graph",
+      "props": {
+        "nodes": [
+          {
+            "id": "a",
+            "label": "核心概念",
+            "desc": "历史可视化：四渡赤水 的基础抽象"
+          },
+          {
+            "id": "b",
+            "label": "运行机制",
+            "desc": "数据与控制如何流动"
+          },
+          {
+            "id": "c",
+            "label": "关键参数",
+            "desc": "影响行为与性能"
+          },
+          {
+            "id": "d",
+            "label": "实践要点",
+            "desc": "落地时的注意事项"
+          }
+        ],
+        "edges": [
+          {
+            "from": "a",
+            "to": "b",
+            "label": "构成"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "label": "调节"
+          },
+          {
+            "from": "c",
+            "to": "d",
+            "label": "影响"
+          }
+        ],
+        "analogy": "把 历史可视化：四渡赤水 想成一张地图：节点是地名，连线是道路。"
+      },
+      "script": "第 3 章讲历史可视化：四渡赤水 · 结构。点开图形里的节点与按钮，边操作边说明历史可视化：四渡赤水在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=%E5%8E%86%E5%8F%B2%E5%8F%AF%E8%A7%86%E5%8C%96%EF%BC%9A%E5%9B%9B%E6%B8%A1%E8%B5%A4%E6%B0%B4",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-04",
+      "title": "历史可视化：四渡赤水 · 机制",
+      "component": "parameter-panel",
+      "props": {
+        "params": [
+          {
+            "key": "p1",
+            "label": "规模",
+            "min": 1,
+            "max": 12,
+            "value": 4
+          },
+          {
+            "key": "p2",
+            "label": "并发",
+            "min": 1,
+            "max": 12,
+            "value": 4
+          },
+          {
+            "key": "p3",
+            "label": "相对开销",
+            "min": 1,
+            "max": 12,
+            "value": 3,
+            "unit": "x"
+          }
+        ],
+        "analogy": "滑块像调音台，推动一个参数，其余指标会跟着变。"
+      },
+      "script": "第 4 章讲历史可视化：四渡赤水 · 机制。点开图形里的节点与按钮，边操作边说明历史可视化：四渡赤水在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=%E5%8E%86%E5%8F%B2%E5%8F%AF%E8%A7%86%E5%8C%96%EF%BC%9A%E5%9B%9B%E6%B8%A1%E8%B5%A4%E6%B0%B4",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-05",
+      "title": "历史可视化：四渡赤水 · 参数",
+      "component": "concept-graph",
+      "props": {
+        "nodes": [
+          {
+            "id": "a",
+            "label": "核心概念",
+            "desc": "历史可视化：四渡赤水 的基础抽象"
+          },
+          {
+            "id": "b",
+            "label": "运行机制",
+            "desc": "数据与控制如何流动"
+          },
+          {
+            "id": "c",
+            "label": "关键参数",
+            "desc": "影响行为与性能"
+          },
+          {
+            "id": "d",
+            "label": "实践要点",
+            "desc": "落地时的注意事项"
+          }
+        ],
+        "edges": [
+          {
+            "from": "a",
+            "to": "b",
+            "label": "构成"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "label": "调节"
+          },
+          {
+            "from": "c",
+            "to": "d",
+            "label": "影响"
+          }
+        ],
+        "analogy": "把 历史可视化：四渡赤水 想成一张地图：节点是地名，连线是道路。"
+      },
+      "script": "第 5 章讲历史可视化：四渡赤水 · 参数。点开图形里的节点与按钮，边操作边说明历史可视化：四渡赤水在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=%E5%8E%86%E5%8F%B2%E5%8F%AF%E8%A7%86%E5%8C%96%EF%BC%9A%E5%9B%9B%E6%B8%A1%E8%B5%A4%E6%B0%B4",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-06",
+      "title": "历史可视化：四渡赤水 · 流程",
+      "component": "parameter-panel",
+      "props": {
+        "params": [
+          {
+            "key": "p1",
+            "label": "规模",
+            "min": 1,
+            "max": 12,
+            "value": 4
+          },
+          {
+            "key": "p2",
+            "label": "并发",
+            "min": 1,
+            "max": 12,
+            "value": 4
+          },
+          {
+            "key": "p3",
+            "label": "相对开销",
+            "min": 1,
+            "max": 12,
+            "value": 3,
+            "unit": "x"
+          }
+        ],
+        "analogy": "滑块像调音台，推动一个参数，其余指标会跟着变。"
+      },
+      "script": "第 6 章讲历史可视化：四渡赤水 · 流程。点开图形里的节点与按钮，边操作边说明历史可视化：四渡赤水在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=%E5%8E%86%E5%8F%B2%E5%8F%AF%E8%A7%86%E5%8C%96%EF%BC%9A%E5%9B%9B%E6%B8%A1%E8%B5%A4%E6%B0%B4",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-07",
+      "title": "历史可视化：四渡赤水 · 对比",
+      "component": "compare-matrix",
+      "props": {
+        "columns": [
+          "方案 A",
+          "方案 B",
+          "方案 C"
+        ],
+        "rows": [
+          {
+            "label": "适用场景",
+            "cells": [
+              "简单场景",
+              "通用场景",
+              "复杂场景"
+            ]
+          },
+          {
+            "label": "代价",
+            "cells": [
+              "低",
+              "中",
+              "高"
+            ]
+          },
+          {
+            "label": "结论",
+            "cells": [
+              "够用",
+              "推荐",
+              "按需"
+            ]
+          }
+        ],
+        "analogy": "对比矩阵像选菜单，横着切一刀就能看清差异。"
+      },
+      "script": "第 7 章讲历史可视化：四渡赤水 · 对比。点开图形里的节点与按钮，边操作边说明历史可视化：四渡赤水在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=%E5%8E%86%E5%8F%B2%E5%8F%AF%E8%A7%86%E5%8C%96%EF%BC%9A%E5%9B%9B%E6%B8%A1%E8%B5%A4%E6%B0%B4",
+        "https://en.wikipedia.org/"
+      ]
+    }
+  ],
+  "generated_at": 1797753015589,
+  "generated_by": "mock:@cf/zai-org/glm-4.7-flash"
+}

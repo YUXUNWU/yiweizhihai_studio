@@ -1,6 +1,10 @@
 /** Workflows / DO / Assets 的最小运行时接口，避免绑定类型版本差异与全局 DOM 类型冲突 */
 export interface WorkflowInstance { id: string; status(): Promise<unknown>; }
-export interface WorkflowBinding { create(options?: { id?: string; params?: unknown }): Promise<WorkflowInstance>; }
+export interface WorkflowBinding {
+  create(options?: { id?: string; params?: unknown }): Promise<WorkflowInstance>;
+  /** 查询实例（Cloudflare 真实绑定提供；测试桩可省略） */
+  get?(id: string): Promise<WorkflowInstance>;
+}
 
 /** Browser Run 可选绑定：配置存在时才作为抓取回退 */
 export interface BrowserBinding { fetch(url: string): Promise<Response>; }

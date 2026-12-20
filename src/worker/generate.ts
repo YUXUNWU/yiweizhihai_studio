@@ -32,11 +32,20 @@ export function measureNeurons(catalog: ModelCatalog, modelId: string, prompt: s
 
 export async function callAI(env: Env, modelId: string, prompt: string, maxTokens = 3000): Promise<{ text: string }> {
   try {
-    const resp = await env.AI.run(modelId, { prompt, max_tokens: maxTokens, temperature: 0.35 }, { gateway: { id: "default" } });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new AiCallError("AI_TIMEOUT", "Workers AI 调用超时（90 秒）")), 90000);
+    });
+    const resp = await Promise.race([
+      env.AI.run(modelId, { prompt, max_tokens: maxTokens, temperature: 0.35 }, { gateway: { id: "default" } }),
+      timeout
+    ]);
+    if (timer) clearTimeout(timer);
     const text = extractText(resp);
     if (!text) throw new AiCallError("EMPTY", "AI 返回空文本");
     return { text };
   } catch (e) {
+    if (e instanceof AiCallError) throw e;
     const err = e as { status?: number; code?: string | number; message?: string };
     const msg = String(err?.message ?? e);
     if (/daily free allocation|used up|quota|3036|4006|429/i.test(msg) || err?.status === 429) {
@@ -72,61 +81,73 @@ export interface GenerateProgress {
   neurons: number;
 }
 
-/** PDF 资源模式：按页分片，每页至少进入一次 AI 调用，确保整书内容都被可视化 */
-async function generateFromResource(
+export interface ResourcePlan {
+  count: number;
+  groups: ResearchResult["items"][];
+}
+
+export function resourcePlan(res: ResearchResult, tpl: TemplateCatalog, mode: string): ResourcePlan {
+  const t: any = tpl.modes.find(m => m.id === mode);
+  const pageItems = res.items;
+  const count = Math.max(t.min_chapters, Math.min(t.max_chapters, pageItems.length || t.min_chapters));
+  const groups = Array.from({ length: count }, (_, i) => {
+    const start = Math.floor(i * pageItems.length / count);
+    const end = Math.floor((i + 1) * pageItems.length / count);
+    return pageItems.slice(start, Math.max(start + 1, end));
+  });
+  return { count, groups };
+}
+
+/** 单章 AI 调用：每页按预算截断，保证本组所有页都进入提示词 */
+export async function generateResourceChapter(
   env: Env, payload: SubmitPayload & { slug: string }, catalog: ModelCatalog,
-  tpl: TemplateCatalog, res: ResearchResult, onProgress?: (p: GenerateProgress) => void
+  tpl: TemplateCatalog, plan: ResourcePlan, i: number
+): Promise<{ chapter: any; neurons: number; detail: string }> {
+  const t: any = tpl.modes.find(m => m.id === payload.mode);
+  const group = plan.groups[i];
+  const sections: string[] = t.required_sections ?? [];
+  const component = i === 0 ? t.required_first : i === plan.count - 1 ? t.required_last : t.components[i % t.components.length];
+  const isFaq = i === plan.count - 2 && sections.includes("FAQ");
+  const isRefs = i === plan.count - 1 && sections.includes("参考");
+  const id = isFaq ? "faq" : isRefs ? "refs" : `ch-pdf-${i + 1}`;
+  const title = isFaq ? "FAQ" : isRefs ? "参考" : `第 ${i + 1} 章 · PDF 第 ${group[0]?.page ?? i + 1}${group.length > 1 ? `-${group[group.length - 1].page}` : ""} 页`;
+  // 控制单次调用长度：总预算约 12000 字符，按页均分且每页至少保留 300 字符
+  const perPage = Math.max(300, Math.floor(12000 / Math.max(group.length, 1)));
+  const sourceText = group.map(it => `【${it.title}】${it.text.slice(0, Math.min(4000, perPage))}`).join("\n");
+  const prompt = `你是知识可视化编辑。只基于用户上传 PDF 的这些页面内容，输出一个章节 JSON 对象（不要解释、不要 markdown 代码块）。
+模板=${t.label}；章节 ${i + 1}/${plan.count}；组件固定为 ${component}；id="${id}"；title="${title}"；script 不超过 ${t.max_script_chars} 字。
+${componentRules()}
+必须覆盖本组每一页的要点，不能编造页面之外的事实；props 要用这些要点做可视化；sources 必须逐页列出下面的 pdf:// 地址。
+页面原文（页码即来源）：
+${sourceText}`;
+  const r = await callAI(env, payload.model_id, prompt, 2000);
+  const neurons = measureNeurons(catalog, payload.model_id, prompt, r.text);
+  let chapter: any;
+  try { chapter = extractJson(r.text); } catch { throw new AiCallError("BAD_JSON", `PDF 第 ${i + 1} 章返回非 JSON`); }
+  chapter.id = id; chapter.title = title; chapter.component = component;
+  chapter.sources = group.map(it => it.url);
+  return {
+    chapter, neurons,
+    detail: `第 ${i + 1}/${plan.count} 章完成 · PDF ${group[0]?.page ?? "?"}${group.length > 1 ? `-${group[group.length - 1].page}` : ""} 页 · ${neurons} Neurons`
+  };
+}
+
+/** 合并全部章节、质检并在必要时请求一轮修订 */
+export async function finalizeResourceTopic(
+  env: Env, payload: SubmitPayload & { slug: string }, catalog: ModelCatalog,
+  tpl: TemplateCatalog, res: ResearchResult, chapters: any[], neurons: number
 ): Promise<Generated> {
   const mode = payload.mode, modelId = payload.model_id;
-  const t: any = tpl.modes.find(m => m.id === mode);
   const fallback = () => {
     const topic = buildMockTopic({ slug: payload.slug, title: payload.title, mode, model_id: modelId, depth: payload.depth ?? "deep" }, catalog, tpl);
     topic.chapters.forEach(c => { c.sources = [...new Set([...c.sources, ...res.sources.slice(0, 2)])]; });
     topic.summary = `${topic.summary} 资料来源：用户上传 PDF《${res.resourceTitle ?? payload.title}》共 ${res.pageCount ?? res.items.length} 页。`;
     return topic;
   };
-  if (isMockAI(env)) return { topic: fallback(), neurons: 0, source: "mock", errors: [] };
-
-  const pageItems = res.items;
-  const chapterCount = Math.max(t.min_chapters, Math.min(t.max_chapters, pageItems.length));
-  const groups = Array.from({ length: chapterCount }, (_, i) => {
-    const start = Math.floor(i * pageItems.length / chapterCount);
-    const end = Math.floor((i + 1) * pageItems.length / chapterCount);
-    return pageItems.slice(start, Math.max(start + 1, end));
-  });
-  const sections: string[] = t.required_sections ?? [];
-  const chapters: any[] = [];
-  let neurons = 0;
-
-  for (let i = 0; i < chapterCount; i++) {
-    const group = groups[i];
-    const component = i === 0 ? t.required_first : i === chapterCount - 1 ? t.required_last : t.components[i % t.components.length];
-    const isFaq = i === chapterCount - 2 && sections.includes("FAQ");
-    const isRefs = i === chapterCount - 1 && sections.includes("参考");
-    const id = isFaq ? "faq" : isRefs ? "refs" : `ch-pdf-${i + 1}`;
-    const title = isFaq ? "FAQ" : isRefs ? "参考" : `第 ${i + 1} 章 · PDF 第 ${group[0]?.page ?? i + 1}${group.length > 1 ? `-${group[group.length - 1].page}` : ""} 页`;
-    const sourceText = group.map(it => `【${it.title}】${it.text.slice(0, 4000)}`).join("\n").slice(0, 20000);
-    const prompt = `你是知识可视化编辑。只基于用户上传 PDF 的这些页面内容，输出一个章节 JSON 对象（不要解释、不要 markdown 代码块）。
-模板=${t.label}；章节 ${i + 1}/${chapterCount}；组件固定为 ${component}；id="${id}"；title="${title}"；script 不超过 ${t.max_script_chars} 字。
-${componentRules()}
-必须覆盖本组每一页的全部要点，不能编造页面之外的事实；props 要用这些要点做可视化；sources 必须逐页列出下面的 pdf:// 地址。
-页面原文（页码即来源）：
-${sourceText}`;
-    onProgress?.({ stage: "generate", detail: `PDF 第 ${group[0]?.page ?? "?"} 页起 → 第 ${i + 1}/${chapterCount} 章生成中…`, neurons });
-    const r = await callAI(env, modelId, prompt, 3000);
-    neurons += measureNeurons(catalog, modelId, prompt, r.text);
-    let chapter: any;
-    try { chapter = extractJson(r.text); } catch { throw new AiCallError("BAD_JSON", `PDF 第 ${i + 1} 章返回非 JSON`); }
-    chapter.id = id; chapter.title = title; chapter.component = component;
-    chapter.sources = group.map(it => it.url);
-    chapters.push(chapter);
-    onProgress?.({ stage: "generate", detail: `PDF 第 ${i + 1}/${chapterCount} 章完成（累计 ${neurons} Neurons）`, neurons });
-  }
-
   const topic: TopicDSL = {
     slug: payload.slug, title: payload.title, mode, model_id: modelId,
     depth: payload.depth ?? "deep",
-    summary: `本主题完整可视化用户上传的《${res.resourceTitle ?? payload.title}》（${res.pageCount ?? pageItems.length} 页），按页顺序拆为 ${chapterCount} 章，覆盖全部页面。`,
+    summary: `本主题完整可视化用户上传的《${res.resourceTitle ?? payload.title}》（${res.pageCount ?? res.items.length} 页），按页顺序拆为 ${chapters.length} 章，覆盖全部页面。`,
     tags: ["PDF资源", "知识可视化", ...(payload.title.slice(0, 12).split(/\s+/).filter(Boolean) as string[])],
     chapters
   } as TopicDSL;
@@ -144,6 +165,35 @@ ${JSON.stringify(topic)}
   v = validateTopic(fixed, catalog, tpl);
   if (v.ok) return { topic: fixed, neurons, source: "ai-then-revised", errors: [] };
   return { topic: fallback(), neurons, source: "mock", errors: v.errors };
+}
+
+/** PDF 资源模式：按页分片，每页至少进入一次 AI 调用，确保整书内容都被可视化 */
+async function generateFromResource(
+  env: Env, payload: SubmitPayload & { slug: string }, catalog: ModelCatalog,
+  tpl: TemplateCatalog, res: ResearchResult, onProgress?: (p: GenerateProgress) => void
+): Promise<Generated> {
+  const mode = payload.mode, modelId = payload.model_id;
+  const t: any = tpl.modes.find(m => m.id === mode);
+  const fallback = () => {
+    const topic = buildMockTopic({ slug: payload.slug, title: payload.title, mode, model_id: modelId, depth: payload.depth ?? "deep" }, catalog, tpl);
+    topic.chapters.forEach(c => { c.sources = [...new Set([...c.sources, ...res.sources.slice(0, 2)])]; });
+    topic.summary = `${topic.summary} 资料来源：用户上传 PDF《${res.resourceTitle ?? payload.title}》共 ${res.pageCount ?? res.items.length} 页。`;
+    return topic;
+  };
+  if (isMockAI(env)) return { topic: fallback(), neurons: 0, source: "mock", errors: [] };
+
+  const plan = resourcePlan(res, tpl, mode);
+  const chapters: any[] = [];
+  let neurons = 0;
+  for (let i = 0; i < plan.count; i++) {
+    const group = plan.groups[i];
+    onProgress?.({ stage: "generate", detail: `PDF 第 ${group[0]?.page ?? "?"} 页起 → 第 ${i + 1}/${plan.count} 章生成中…`, neurons });
+    const out = await generateResourceChapter(env, payload, catalog, tpl, plan, i);
+    neurons += out.neurons;
+    chapters.push(out.chapter);
+    onProgress?.({ stage: "generate", detail: out.detail, neurons });
+  }
+  return await finalizeResourceTopic(env, payload, catalog, tpl, res, chapters, neurons);
 }
 
 /** 生成 → 质检 → 最多两轮修订 → 仍不达标则降级离线模板（但保留研究来源） */

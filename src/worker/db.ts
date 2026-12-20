@@ -15,7 +15,10 @@ export async function nextQueued(env: Env): Promise<QueueRow | null> {
 }
 
 export async function insertQueue(env: Env, row: Omit<QueueRow, "updated_at" | "sort_order">): Promise<void> {
-  const sortOrder = row.priority === "now" ? 0 : row.created_at;
+  const bounds = await env.DB.prepare("SELECT MIN(sort_order) AS lo, MAX(sort_order) AS hi FROM topic_queue").first<{ lo: number | null; hi: number | null }>();
+  const lo = bounds?.lo ?? 0, hi = bounds?.hi ?? 0;
+  // now 任务始终排到最前，night 追加到末尾；用唯一值避免多条 now 同为 0 导致移动无效
+  const sortOrder = row.priority === "now" ? lo - 1 : hi + 1;
   await env.DB.prepare(`INSERT INTO topic_queue
     (id,slug,title,model_id,mode,depth,priority,cover_ai_image,status,est_neurons,used_neurons,run_id,attempts,error,sort_order,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -30,9 +33,14 @@ export async function moveQueueItem(env: Env, id: string, direction: "up" | "dow
   const i = rows.findIndex(r => r.id === id);
   const j = direction === "up" ? i - 1 : i + 1;
   if (i < 0 || j < 0 || j >= rows.length) return false;
+  // 旧数据里多条 now 任务可能同为 0，直接交换数值看不出变化；
+  // 按当前显示顺序重排为唯一序号后再交换，保证按钮一定生效。
+  const order = rows.map(r => r.id);
+  [order[i], order[j]] = [order[j], order[i]];
   const now = Date.now();
-  await env.DB.prepare("UPDATE topic_queue SET sort_order=?, updated_at=? WHERE id=?").bind(rows[j].sort_order, now, id).run();
-  await env.DB.prepare("UPDATE topic_queue SET sort_order=?, updated_at=? WHERE id=?").bind(rows[i].sort_order, now, rows[j].id).run();
+  for (let k = 0; k < order.length; k++) {
+    await env.DB.prepare("UPDATE topic_queue SET sort_order=?, updated_at=? WHERE id=?").bind(k, now, order[k]).run();
+  }
   return true;
 }
 
@@ -94,8 +102,9 @@ export interface ProgressRow {
   updated_at: number;
 }
 
-/** 执行过程 + 准实时额度： neurons 为该 run 已消耗的累计值，log 为阶段日志 */
-export async function upsertProgress(env: Env, r: {
+const progressChains = new Map<string, Promise<void>>();
+
+async function writeProgress(env: Env, r: {
   run_id: string; stage: string; detail?: string | null; neurons?: number; line?: string
 }): Promise<void> {
   const now = Date.now();
@@ -111,12 +120,25 @@ export async function upsertProgress(env: Env, r: {
     .bind(r.run_id, r.stage, r.detail ?? null, r.neurons ?? 0, JSON.stringify(log), now).run();
 }
 
+/** 同一 run 的进度写入串行化，避免 waitUntil 并发时读改写互相覆盖日志 */
+export function upsertProgress(env: Env, r: {
+  run_id: string; stage: string; detail?: string | null; neurons?: number; line?: string
+}): Promise<void> {
+  const prev = progressChains.get(r.run_id) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(() => writeProgress(env, r));
+  progressChains.set(r.run_id, next);
+  return next.finally(() => {
+    if (progressChains.get(r.run_id) === next) progressChains.delete(r.run_id);
+  });
+}
+
 export async function getProgress(env: Env, limit = 20): Promise<ProgressRow[]> {
   const r = await env.DB.prepare("SELECT * FROM run_progress ORDER BY updated_at DESC LIMIT ?").bind(limit).all<ProgressRow>();
   return r.results ?? [];
 }
 
 export async function clearProgress(env: Env, run_id: string): Promise<void> {
+  await (progressChains.get(run_id) ?? Promise.resolve());
   await env.DB.prepare("DELETE FROM run_progress WHERE run_id=?").bind(run_id).run();
 }
 

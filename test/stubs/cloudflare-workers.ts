@@ -15,3 +15,7 @@ export class WorkerEntrypoint<T = unknown> {
   env: T;
   constructor(ctx: any, env: T) { this.ctx = ctx; this.env = env; }
 }
+export function waitUntil(p: Promise<unknown>): void {
+  const g = globalThis as any;
+  (g.__waitUntil ??= []).push(Promise.resolve(p));
+}

@@ -1,4 +1,4 @@
-import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:workers";
+import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent, waitUntil } from "cloudflare:workers";
 import type { Env } from "./env";
 import type { SubmitPayload, TopicDSL } from "../shared/types";
 import modelsCatalog from "../shared/models.json";
@@ -53,7 +53,7 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
           title: p.title, model_id: p.model_id, mode: p.mode,
           depth: p.depth ?? "deep", priority: p.priority, slug: p.slug, cover_ai_image: p.cover_ai_image
         }, CATALOG, TPL, study, (g: GenerateProgress) => {
-          void mark("generate", g.detail, g.neurons, g.detail);
+          waitUntil(mark("generate", g.detail, g.neurons, g.detail));
         });
       } catch (e) {
         if (e instanceof AiCallError && (e.code === "QUOTA_EXHAUSTED" || e.code === "MODEL_RETIRED")) {

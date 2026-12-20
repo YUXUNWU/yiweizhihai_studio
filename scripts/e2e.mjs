@@ -109,7 +109,13 @@ async function makeEnv({ mockAI = "1", mockGithub = "1", aiMode = "json" } = {})
   };
   return { env, db, creates: () => creates };
 }
-const settle = () => new Promise(r => setTimeout(r, 250));
+const settle = async () => {
+  await new Promise(r => setTimeout(r, 250));
+  const g = globalThis;
+  const tasks = g.__waitUntil ?? [];
+  g.__waitUntil = [];
+  await Promise.all(tasks);
+};
 const req = (path, opts = {}, withKey = true) => new Request(`https://studio.yiweizhihai.fun${path}`, {
   ...opts, headers: { ...(withKey ? { "X-Studio-Key": "test-key" } : {}), ...(opts.headers ?? {}) }
 });

@@ -67,6 +67,7 @@ let selectedMode: Mode = "github";
 let agentPoll: number | null = null;
 let justSubmitted: any = null;
 let refreshingQueue = false;
+const retryChoice: Record<string, string> = {};
 const STAGE_LABEL: Record<string, string> = {
   queued: "排队中", research: "研究资料", generate: "AI 生成 / 修订", validate: "质检",
   commit: "GitHub 提交", deploy: "Workers Builds 部署", error: "失败", failed: "失败（可重试）", published: "已上线"
@@ -149,12 +150,35 @@ async function renderAgent() {
   updatePriorityHint();
 
   const qListEl = document.getElementById("q-list")!;
+  qListEl.addEventListener("change", (e) => {
+    const sel = (e.target as HTMLElement).closest("select[data-retry-model]") as HTMLSelectElement | null;
+    if (sel?.dataset.retryModel) retryChoice[sel.dataset.retryModel] = sel.value;
+  });
   qListEl.addEventListener("click", async (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-retry]");
+    const target = e.target as HTMLElement;
+    const moveBtn = target.closest("[data-move]") as HTMLElement | null;
+    if (moveBtn) {
+      const id = moveBtn.dataset.moveId!;
+      const direction = moveBtn.dataset.move as "up" | "down";
+      moveBtn.setAttribute("disabled", "true");
+      try {
+        const r = await api(`/api/agent/topics/${encodeURIComponent(id)}/move`, {
+          method: "POST", body: JSON.stringify({ direction })
+        });
+        const d = await r.json() as any;
+        if (!r.ok) { errEl.style.color = "var(--bad)"; errEl.textContent = d.error ?? "调整顺序失败"; return; }
+        errEl.style.color = "var(--good)";
+        errEl.textContent = `已${direction === "up" ? "上移" : "下移"}一位`;
+        setTimeout(() => { errEl.textContent = ""; errEl.style.color = "var(--bad)"; }, 5000);
+        await refreshQueue(true);
+      } finally { moveBtn.removeAttribute("disabled"); }
+      return;
+    }
+    const btn = target.closest("[data-retry]") as HTMLElement | null;
     if (!btn) return;
     const id = btn.dataset.retry!;
     const sel = qListEl.querySelector(`select[data-retry-model="${CSS.escape(id)}"]`) as HTMLSelectElement | null;
-    const modelId = sel?.value;
+    const modelId = retryChoice[id] || sel?.value;
     if (!modelId) { errEl.style.color = "var(--bad)"; errEl.textContent = "请先选择一个可用模型"; return; }
     btn.setAttribute("disabled", "true");
     try {
@@ -163,10 +187,11 @@ async function renderAgent() {
       });
       const d = await r.json() as any;
       if (!r.ok) { errEl.style.color = "var(--bad)"; errEl.textContent = d.error ?? "重试失败"; return; }
+      delete retryChoice[id];
       errEl.style.color = "var(--good)";
       errEl.textContent = `已改为 ${modelId} 并重新入队${d.busy ? "（当前任务完成后优先生成）" : ""}`;
       setTimeout(() => { errEl.textContent = ""; errEl.style.color = "var(--bad)"; }, 5000);
-      await refreshQueue();
+      await refreshQueue(true);
     } finally { btn.removeAttribute("disabled"); }
   });
 
@@ -196,11 +221,12 @@ async function renderAgent() {
     errEl.textContent = `夜间批次：${JSON.stringify(await r.json())}`;
     await refreshQueue();
   };
-  const refreshQueue = async () => {
+  const refreshQueue = async (force = false) => {
     const qText = document.getElementById("q-text")!;
     const qList = document.getElementById("q-list")!;
     const qBar = document.getElementById("q-bar") as HTMLElement;
     if (!key()) { qText.textContent = "设置密钥后可见额度与队列"; return; }
+    if (!force && qList.contains(document.activeElement)) return; // 用户正在选模型时不重绘，避免下拉被重置
     if (refreshingQueue) return;
     refreshingQueue = true;
     try {
@@ -218,18 +244,23 @@ async function renderAgent() {
 
       const rows: any[] = [...(s.queue ?? [])];
       if (justSubmitted && !rows.some((x: any) => x.id === justSubmitted.id)) rows.unshift(justSubmitted);
-      qList.innerHTML = rows.length ? rows.map((q: any) => {
+      qList.innerHTML = rows.length ? rows.map((q: any, idx: number) => {
         const pr = q.run_id ? progress.find((p: any) => p.run_id === q.run_id) : null;
         const canRetry = ["failed", "queued", "quota_paused"].includes(q.status);
         const known = modelsList.some((m: any) => m.id === q.model_id);
-        const options = (known ? "" : `<option value="" disabled selected>${esc(q.model_id)}（已退役/不可用）</option>`)
-          + modelsList.map((m: any) => `<option value="${esc(m.id)}" ${m.id === q.model_id ? "selected" : ""}>${esc(m.label)} · ${esc(m.tier)}</option>`).join("");
+        const chosen = retryChoice[q.id] ?? (known ? q.model_id : "");
+        const options = (known || chosen ? "" : `<option value="" disabled selected>${esc(q.model_id)}（已退役/不可用）</option>`)
+          + modelsList.map((m: any) => `<option value="${esc(m.id)}" ${m.id === chosen ? "selected" : ""}>${esc(m.label)} · ${esc(m.tier)}</option>`).join("");
         const retry = canRetry ? `<div class="retry-row"><select data-retry-model="${esc(q.id)}">${options}</select>
           <button type="button" class="mini" data-retry="${esc(q.id)}">改模型重试</button></div>` : "";
+        const canMove = ["queued", "failed", "quota_paused"].includes(q.status);
+        const move = canMove ? `<div class="queue-actions">
+          <button type="button" class="mini" data-move="up" data-move-id="${esc(q.id)}" ${idx === 0 ? "disabled" : ""}>↑ 上移</button>
+          <button type="button" class="mini" data-move="down" data-move-id="${esc(q.id)}" ${idx === rows.length - 1 ? "disabled" : ""}>↓ 下移</button></div>` : "";
         return `<div class="queue-item"><div class="row"><b>${esc(q.title)}</b><span class="st ${esc(q.status)}">${esc(STAGE_LABEL[q.status] ?? q.status)}</span></div>
-        <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${q.priority === "now" ? "立即生成（置顶）" : "夜间队列"}</div>
+        <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${q.priority === "now" ? "立即生成（置顶）" : "夜间队列"} · 第 ${idx + 1} 位</div>
         ${pr ? `<div class="progress-line">${esc(STAGE_LABEL[pr.stage] ?? pr.stage)}：${esc(pr.detail ?? "")}${pr.neurons ? ` · 已用 ${pr.neurons} Neurons` : ""}</div>` : ""}
-        ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}${retry}</div>`;
+        ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}${retry}${move}</div>`;
       }).join("") : `<div class="empty" style="padding:16px">队列为空</div>`;
 
       const lp = document.getElementById("live-progress")!;

@@ -144,6 +144,7 @@ export interface QueueRow {
   run_id: string | null;
   attempts: number;
   error: string | null;
+  sort_order: number;
   created_at: number;
   updated_at: number;
 }

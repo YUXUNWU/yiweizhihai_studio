@@ -61,7 +61,7 @@ class StorageSqlMock {
 
 async function makeEnv({ mockAI = "1", mockGithub = "1", aiMode = "json" } = {}) {
   const db = new DatabaseSync(":memory:");
-  for (const f of ["0001_init.sql", "0003_progress.sql", "0004_repair_retired.sql"]) {
+  for (const f of ["0001_init.sql", "0003_progress.sql", "0004_repair_retired.sql", "0005_sort_order.sql"]) {
     db.exec(await readFile(P("migrations", f), "utf8"));
   }
   const doDb = new DatabaseSync(":memory:");
@@ -247,6 +247,18 @@ async function run() {
   const tplPublic = await readJson("public/templates.json");
   ok(tplPublic.modes.length === 4, "4 套模板定义已发布到静态资源");
   ok((await readFile(P("public/app.js"), "utf8")).length > 5000, "前端 bundle 已产出");
+
+  const e5 = await makeEnv({ mockAI: "1", mockGithub: "1" });
+  const mids = [];
+  for (const title of ["排序甲", "排序乙", "排序丙"]) {
+    const rr = await J(await W.default.fetch(req("/api/agent/topics", { method: "POST", body: JSON.stringify({ title, model_id: catalog.default, mode: "github", priority: "night" }) }), e5.env));
+    ok(rr.status === 201, `重排用主题 ${title}`);
+    mids.push(rr.body.id);
+  }
+  let rr = await J(await W.default.fetch(req(`/api/agent/topics/${mids[2]}/move`, { method: "POST", body: JSON.stringify({ direction: "up" }) }), e5.env));
+  ok(rr.status === 200, "队列上移接口");
+  const q5 = e5.db.prepare("SELECT id FROM topic_queue ORDER BY sort_order ASC").all();
+  ok(q5[1].id === mids[2] && q5[2].id === mids[1], "队列顺序按 sort_order 调整");
 
   console.log(`端到端通过 ${passed} 项断言；Cron 链式生成 ${creates()} 个 Workflow 实例，上线 ${published.length} 个主题。`);
 }

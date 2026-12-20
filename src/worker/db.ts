@@ -3,23 +3,37 @@ import type { QueueRow, QueueStatus, Priority, Mode, Depth } from "../shared/typ
 import { utcDay } from "../shared/budget";
 
 export async function getQueue(env: Env, limit = 100): Promise<QueueRow[]> {
-  const r = await env.DB.prepare("SELECT * FROM topic_queue ORDER BY CASE priority WHEN 'now' THEN 0 ELSE 1 END, created_at ASC LIMIT ?").bind(limit).all<QueueRow>();
+  const r = await env.DB.prepare("SELECT * FROM topic_queue ORDER BY sort_order ASC, created_at ASC LIMIT ?").bind(limit).all<QueueRow>();
   return r.results ?? [];
 }
 
 export async function nextQueued(env: Env): Promise<QueueRow | null> {
   const r = await env.DB.prepare(
-    "SELECT * FROM topic_queue WHERE status IN ('queued','quota_paused') ORDER BY CASE priority WHEN 'now' THEN 0 ELSE 1 END, created_at ASC LIMIT 1"
+    "SELECT * FROM topic_queue WHERE status IN ('queued','quota_paused') ORDER BY sort_order ASC, created_at ASC LIMIT 1"
   ).all<QueueRow>();
   return (r.results ?? [])[0] ?? null;
 }
 
-export async function insertQueue(env: Env, row: Omit<QueueRow, "updated_at">): Promise<void> {
+export async function insertQueue(env: Env, row: Omit<QueueRow, "updated_at" | "sort_order">): Promise<void> {
+  const sortOrder = row.priority === "now" ? 0 : row.created_at;
   await env.DB.prepare(`INSERT INTO topic_queue
-    (id,slug,title,model_id,mode,depth,priority,cover_ai_image,status,est_neurons,used_neurons,run_id,attempts,error,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    (id,slug,title,model_id,mode,depth,priority,cover_ai_image,status,est_neurons,used_neurons,run_id,attempts,error,sort_order,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(row.id, row.slug, row.title, row.model_id, row.mode, row.depth, row.priority, row.cover_ai_image,
-      row.status, row.est_neurons, row.used_neurons, row.run_id, row.attempts, row.error, row.created_at, row.created_at).run();
+      row.status, row.est_neurons, row.used_neurons, row.run_id, row.attempts, row.error, sortOrder, row.created_at, row.created_at).run();
+}
+
+/** 手动重排：与相邻任务交换 sort_order（now 任务提交时置顶，之后可自由调整） */
+export async function moveQueueItem(env: Env, id: string, direction: "up" | "down"): Promise<boolean> {
+  const all = await env.DB.prepare("SELECT id, sort_order FROM topic_queue ORDER BY sort_order ASC, created_at ASC").all<{ id: string; sort_order: number }>();
+  const rows = all.results ?? [];
+  const i = rows.findIndex(r => r.id === id);
+  const j = direction === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= rows.length) return false;
+  const now = Date.now();
+  await env.DB.prepare("UPDATE topic_queue SET sort_order=?, updated_at=? WHERE id=?").bind(rows[j].sort_order, now, id).run();
+  await env.DB.prepare("UPDATE topic_queue SET sort_order=?, updated_at=? WHERE id=?").bind(rows[i].sort_order, now, rows[j].id).run();
+  return true;
 }
 
 export async function getQueueRow(env: Env, id: string): Promise<QueueRow | null> {

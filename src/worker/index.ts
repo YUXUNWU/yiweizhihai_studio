@@ -6,7 +6,7 @@ import templatesCatalog from "../shared/templates.json";
 import type { ModelCatalog, TemplateCatalog } from "../shared/types";
 import { estimateNeurons, isFreeModel, toSlug, utcDay, recommendMode } from "../shared/budget";
 import { getQueue, getLedger, insertQueue, setQueueStatus, listTopics, upsertRun, getProgress,
-  getQueueRow, updateQueueRetry } from "./db";
+  getQueueRow, updateQueueRetry, moveQueueItem } from "./db";
 import { schedulerStub } from "./scheduler";
 import { dailyFreeNeurons } from "./env";
 
@@ -78,6 +78,17 @@ async function handleApi(req: Request, env: Env, path: string, ctx?: ExecutionCo
       if (ctx) ctx.waitUntil(wake); else await wake;
     }
     return json({ ok: true, id, model_id: modelId, est_neurons: est, status: "queued", busy });
+  }
+
+  /** 队列手动重排：上移 / 下移一位 */
+  const moveMatch = path.match(/^\/api\/agent\/topics\/([^/]+)\/move$/);
+  if (moveMatch && method === "POST") {
+    if (!authorized(req, env)) return fail("未授权：请在设置中填写管理密钥", 401);
+    const id = decodeURIComponent(moveMatch[1]);
+    const b = await req.json().catch(() => ({})) as { direction?: string };
+    if (b.direction !== "up" && b.direction !== "down") return fail("direction 必须为 up 或 down");
+    const moved = await moveQueueItem(env, id, b.direction);
+    return moved ? json({ ok: true, id, direction: b.direction }) : fail("已在边界，无法继续移动");
   }
 
   /** 提交新主题：title / model_id / mode 三项必填 */

@@ -15,7 +15,10 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&a
 const MODE_LABEL: Record<string, string> = { xhs: "小红书模式", zhihu: "知乎模式", wechat: "微信公众号模式", github: "GitHub 模式" };
 
 async function getJson<T>(u: string): Promise<T | null> {
-  try { const r = await fetch(u); return r.ok ? await r.json() as T : null; } catch { return null; }
+  try {
+    const r = await fetch(u, { headers: { "X-Studio-Key": key() } });
+    return r.ok ? await r.json() as T : null;
+  } catch { return null; }
 }
 
 /* ---------------- 首页 ---------------- */

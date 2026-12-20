@@ -7,6 +7,14 @@
       "model_id": "@cf/openai/gpt-oss-120b",
       "depth": "deep",
       "chapters": 11
+    },
+    {
+      "slug": "redis",
+      "title": "redis技术学习",
+      "mode": "wechat",
+      "model_id": "@cf/openai/gpt-oss-120b",
+      "depth": "deep",
+      "chapters": 8
     }
   ]
 }

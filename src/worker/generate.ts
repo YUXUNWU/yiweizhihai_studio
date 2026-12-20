@@ -66,10 +66,17 @@ export interface Generated {
   errors: string[];
 }
 
+export interface GenerateProgress {
+  stage: string;
+  detail: string;
+  neurons: number;
+}
+
 /** 生成 → 质检 → 最多两轮修订 → 仍不达标则降级离线模板（但保留研究来源） */
 export async function generateTopic(
   env: Env, payload: SubmitPayload & { slug: string }, catalog: ModelCatalog,
-  tpl: TemplateCatalog, res: ResearchResult
+  tpl: TemplateCatalog, res: ResearchResult,
+  onProgress?: (p: GenerateProgress) => void
 ): Promise<Generated> {
   const mode = payload.mode, modelId = payload.model_id;
   const fallback = () => {
@@ -90,10 +97,12 @@ JSON 顶层字段：slug("${payload.slug}"),title, mode("${mode}"),model_id("${m
   let neurons = 0, lastErrors: string[] = [], prompt = base;
   for (let round = 0; round < 3; round++) {
     let text = "";
+    onProgress?.({ stage: "generate", detail: `第 ${round + 1} 轮生成中：${modelId} 正在产出知识页 DSL…`, neurons });
     try {
       const r = await callAI(env, modelId, prompt);
       text = r.text;
       neurons += measureNeurons(catalog, modelId, prompt, text);
+      onProgress?.({ stage: "generate", detail: `第 ${round + 1} 轮生成完成（累计 ${neurons} Neurons），正在质检…`, neurons });
     } catch (e) {
       const err = e as AiCallError;
       if (err.code === "QUOTA_EXHAUSTED" || err.code === "MODEL_RETIRED") throw err;
@@ -111,6 +120,7 @@ JSON 顶层字段：slug("${payload.slug}"),title, mode("${mode}"),model_id("${m
     const v = validateTopic(candidate, catalog, tpl);
     if (v.ok) return { topic: candidate, neurons, source: round === 0 ? "ai" : "ai-then-revised", errors: [] };
     lastErrors = v.errors;
+    onProgress?.({ stage: "generate", detail: `第 ${round + 1} 轮质检未通过（${v.errors.length} 条问题），正在修订…`, neurons });
     prompt = `${base}\n\n上一轮 JSON 未通过质检，请修正后重新输出完整 JSON：\n${v.errors.slice(0, 20).join("；")}`;
   }
   return { topic: fallback(), neurons, source: "mock", errors: lastErrors };

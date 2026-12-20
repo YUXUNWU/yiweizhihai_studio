@@ -41,6 +41,8 @@ ok(kafka.chapters.length >= 8, "Kafka 章节数量");
 
 const sql = await readFile(P("migrations/0001_init.sql"), "utf8");
 for (const t of ["topic_queue", "runs", "ledger", "topics"]) ok(sql.includes(`CREATE TABLE IF NOT EXISTS ${t}`), `迁移含 ${t} 表`);
+const progressSql = await readFile(P("migrations/0003_progress.sql"), "utf8");
+ok(progressSql.includes("CREATE TABLE IF NOT EXISTS run_progress"), "迁移含实时进度表");
 const html = await readFile(P("public/t/kafka/index.html"), "utf8");
 ok(html.includes("<svg") && html.includes("data-component=") && html.includes("讲稿锚点"), "Kafka 静态页含 SVG/组件/讲稿锚点");
 

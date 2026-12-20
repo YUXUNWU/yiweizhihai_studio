@@ -1,11 +1,11 @@
-import type { MessageBatch } from "@cloudflare/workers-types";
+import type { ExecutionContext, MessageBatch } from "@cloudflare/workers-types";
 import type { Env } from "./env";
 import type { Mode, SubmitPayload, Depth, Priority } from "../shared/types";
 import modelsCatalog from "../shared/models.json";
 import templatesCatalog from "../shared/templates.json";
 import type { ModelCatalog, TemplateCatalog } from "../shared/types";
 import { estimateNeurons, isFreeModel, toSlug, utcDay, recommendMode } from "../shared/budget";
-import { getQueue, getLedger, insertQueue, setQueueStatus, listTopics, upsertRun } from "./db";
+import { getQueue, getLedger, insertQueue, setQueueStatus, listTopics, upsertRun, getProgress } from "./db";
 import { schedulerStub } from "./scheduler";
 import { dailyFreeNeurons } from "./env";
 
@@ -27,7 +27,7 @@ function authorized(req: Request, env: Env): boolean {
   return req.headers.get("X-Studio-Key") === env.STUDIO_KEY;
 }
 
-async function handleApi(req: Request, env: Env, path: string): Promise<Response> {
+async function handleApi(req: Request, env: Env, path: string, ctx?: ExecutionContext): Promise<Response> {
   const method = req.method;
 
   if (path === "/api/health") return json({ ok: true, service: "knowledge-studio", day: utcDay(), mock_ai: env.MOCK_AI === "1", mock_github: env.MOCK_GITHUB === "1" });
@@ -84,9 +84,14 @@ async function handleApi(req: Request, env: Env, path: string): Promise<Response
       run_id: null, attempts: 0, error: null, created_at: Date.now()
     };
     await insertQueue(env, row);
-    // 立即生成：直接唤醒调度器；夜间批次则由 Cron 唤醒
-    if (priority === "now") await schedulerStub(env).tick("now");
-    return json({ ok: true, ...row, recommended_mode: recommendMode(title, TPL), est_neurons: est }, 201);
+    const busy = await schedulerStub(env).isRunning();
+    // 立即生成只是把任务放到队首：后台唤醒调度器，不阻塞提交响应。
+    // 已有任务执行中时不重复唤醒，当前任务 finish 后会链式启动这个置顶任务。
+    if (priority === "now" && !busy) {
+      const wake = schedulerStub(env).tick("now");
+      if (ctx) ctx.waitUntil(wake); else await wake;
+    }
+    return json({ ok: true, ...row, busy, recommended_mode: recommendMode(title, TPL), est_neurons: est }, 201);
   }
 
   if (path === "/api/agent/night" && method === "POST") {
@@ -107,8 +112,14 @@ async function handleApi(req: Request, env: Env, path: string): Promise<Response
   if (path === "/api/agent/queue" && method === "GET") {
     if (!authorized(req, env)) return fail("未授权", 401);
     const day = utcDay(), free = dailyFreeNeurons(env);
-    const [q, l] = await Promise.all([getQueue(env), getLedger(env, day)]);
-    return json({ day, free, estimated: l.estimated, actual: l.actual, remaining: free - l.estimated, quota_paused: !!l.quota_paused, queue: q });
+    const [q, l, progress, running] = await Promise.all([
+      getQueue(env), getLedger(env, day), getProgress(env, 20), schedulerStub(env).isRunning()
+    ]);
+    return json({
+      day, free, estimated: l.estimated, actual: l.actual,
+      remaining: free - l.estimated, quota_paused: !!l.quota_paused,
+      running, progress, queue: q
+    });
   }
   if (path === "/api/diagnostics" && method === "GET") {
     if (!authorized(req, env)) return fail("未授权", 401);
@@ -124,10 +135,10 @@ async function handleApi(req: Request, env: Env, path: string): Promise<Response
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
-      try { return await handleApi(request, env, url.pathname); }
+      try { return await handleApi(request, env, url.pathname, ctx); }
       catch (e) { return fail(`服务端错误：${String(e)}`, 500); }
     }
     // 静态知识页由边缘直返；未命中时 ASSETS 按 SPA 处理回 index.html

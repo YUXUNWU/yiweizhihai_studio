@@ -7,12 +7,12 @@ import type { ModelCatalog, TemplateCatalog } from "../shared/types";
 import type { ResearchResult } from "./research";
 import { research } from "./research";
 import { generateTopic, AiCallError } from "./generate";
-import type { Generated } from "./generate";
+import type { Generated, GenerateProgress } from "./generate";
 import { validateTopic } from "../shared/schema";
 import { buildMockTopic } from "./mock";
 import { commitTopic } from "./github";
 import { isMockGithub } from "./env";
-import { upsertRun } from "./db";
+import { upsertRun, upsertProgress } from "./db";
 import { schedulerStub } from "./scheduler";
 
 const CATALOG = modelsCatalog as ModelCatalog;
@@ -33,22 +33,28 @@ export interface TopicParams extends SubmitPayload {
 export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
   async run(event: WorkflowEvent<TopicParams>, step: WorkflowStep) {
     const p = event.payload;
-    const mark = (stage: string, detail?: string) => upsertRun(this.env, {
-      run_id: p.run_id, topic_id: p.topic_id, status: "running", stage, detail: detail ?? null
-    });
+    const mark = async (stage: string, detail?: string, neurons = 0, line?: string) => {
+      await upsertRun(this.env, {
+        run_id: p.run_id, topic_id: p.topic_id, status: "running", stage, detail: detail ?? null
+      });
+      await upsertProgress(this.env, { run_id: p.run_id, stage, detail, neurons, line: line ?? detail });
+    };
 
     const study = await step.do("research", { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" } }, async () => {
       await mark("research", "搜索 + 公开抓取 + 可选 Browser Run 回退");
       return await research(this.env, p.title);
     }) as ResearchResult;
+    await mark("research", `研究完成：${study.sources.length} 个来源 · ${study.channel}`);
 
     const generated = await step.do("generate", { retries: { limit: 1, delay: "20 seconds" } }, async () => {
-      await mark("generate", `模型 ${p.model_id} · 模板 ${p.mode} · 生成/修订/质检`);
+      await mark("generate", `模型 ${p.model_id} · 模板 ${p.mode} · 正在生成/修订/质检`);
       try {
         return await generateTopic(this.env, {
           title: p.title, model_id: p.model_id, mode: p.mode,
           depth: p.depth ?? "deep", priority: p.priority, slug: p.slug, cover_ai_image: p.cover_ai_image
-        }, CATALOG, TPL, study);
+        }, CATALOG, TPL, study, (g: GenerateProgress) => {
+          void mark("generate", g.detail, g.neurons, g.detail);
+        });
       } catch (e) {
         if (e instanceof AiCallError && (e.code === "QUOTA_EXHAUSTED" || e.code === "MODEL_RETIRED")) {
           // 不重试、不吞掉：交给 finalize 让调度器暂停当日批次
@@ -60,9 +66,10 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
     }) as Generated & { halted?: string };
 
     const checked = await step.do("validate", async () => {
-      await mark("validate", "schema + 六维能力矩阵复核");
+      await mark("validate", "schema + 六维能力矩阵复核中…");
       if (generated.halted) return { ok: false, halted: generated.halted, score: 0, errors: [generated.halted], source: generated.source, neurons: 0 };
       const v = validateTopic(generated.topic, CATALOG, TPL);
+      await mark("validate", `质检完成：${v.score} 分 · ${v.ok ? "通过" : `未通过（${v.errors.length} 条问题）`}`, generated.neurons);
       return { ok: v.ok, halted: "", score: v.score, errors: v.errors.slice(0, 20), source: generated.source, neurons: generated.neurons };
     });
 
@@ -72,23 +79,34 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
     if (checked.halted === "QUOTA_EXHAUSTED") {
       quota = true;
       error = "Workers AI 每日免费额度已耗尽，任务原地留队，等下一个 UTC 日切继续";
+      await mark("error", error, checked.neurons);
     } else if (checked.halted === "MODEL_RETIRED") {
       error = "所选模型 ID 已退役（410/5028），请改选白名单内模型后重试";
+      await mark("error", error, checked.neurons);
     } else if (!checked.ok) {
       error = `质检未通过(${checked.score}分)：${checked.errors.slice(0, 5).join("；")}`;
+      await mark("error", error, checked.neurons);
     } else {
       try {
         const c = await step.do("commit", { retries: { limit: 3, delay: "20 seconds", backoff: "exponential" } }, async () => {
-          await mark("commit", "写入 GitHub，触发 Workers Builds");
-          return await commitTopic(this.env, generated.topic as TopicDSL);
+          await mark("commit", "正在写入 GitHub 并推送到 main…", checked.neurons);
+          const r = await commitTopic(this.env, generated.topic as TopicDSL);
+          await mark("commit", `GitHub 已提交：${r.sha.slice(0, 8)} · ${r.path}${r.html_url ? ` · ${r.html_url}` : ""}`,
+            checked.neurons, `GitHub commit/push 成功：${r.sha.slice(0, 8)}${r.html_url ? ` · ${r.html_url}` : ""}`);
+          return r;
         });
         committed = { sha: c.sha, path: c.path };
         if (!isMockGithub(this.env)) {
           // 等构建完成：Workflows 的 sleep 不耗 CPU，等待中实例也不占并发
+          await mark("deploy", `commit ${c.sha.slice(0, 8)} 已触发 Workers Builds，等待构建…`, checked.neurons);
           await step.sleep("wait-deploy", "2 minutes");
-          await mark("deploy", `commit ${c.sha.slice(0, 8)} → Workers Builds 自动部署`);
+          await mark("deploy", `Workers Builds 等待窗口已结束（commit ${c.sha.slice(0, 8)}）；构建结果请在 Cloudflare Builds 查看`,
+            checked.neurons, `Workers Builds 等待完成：commit ${c.sha.slice(0, 8)}（构建详情见 Cloudflare Builds）`);
         }
-      } catch (e) { error = `commit/deploy 失败：${String(e)}`; }
+      } catch (e) {
+        error = `commit/deploy 失败：${String(e)}`;
+        await mark("error", error, checked.neurons);
+      }
     }
 
     await step.do("finalize", async () => {

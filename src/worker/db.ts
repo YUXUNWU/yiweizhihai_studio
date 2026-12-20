@@ -60,6 +60,41 @@ export async function upsertRun(env: Env, r: { run_id: string; topic_id: string;
     .bind(r.run_id, r.topic_id, r.instance_id ?? null, r.status, r.stage, r.detail ?? null, now, now).run();
 }
 
+export interface ProgressRow {
+  run_id: string;
+  stage: string;
+  detail: string | null;
+  neurons: number;
+  log: string;
+  updated_at: number;
+}
+
+/** 执行过程 + 准实时额度： neurons 为该 run 已消耗的累计值，log 为阶段日志 */
+export async function upsertProgress(env: Env, r: {
+  run_id: string; stage: string; detail?: string | null; neurons?: number; line?: string
+}): Promise<void> {
+  const now = Date.now();
+  const old = await env.DB.prepare("SELECT log FROM run_progress WHERE run_id=?").bind(r.run_id).first<{ log?: string }>();
+  let log: { stage: string; detail: string; at: number }[] = [];
+  try { if (old?.log) log = JSON.parse(old.log) as typeof log; } catch { /* 坏数据忽略 */ }
+  if (r.line) log.push({ stage: r.stage, detail: r.line, at: now });
+  log = log.slice(-40);
+  await env.DB.prepare(`INSERT INTO run_progress (run_id,stage,detail,neurons,log,updated_at)
+    VALUES (?,?,?,?,?,?)
+    ON CONFLICT(run_id) DO UPDATE SET stage=excluded.stage, detail=excluded.detail,
+      neurons=excluded.neurons, log=excluded.log, updated_at=excluded.updated_at`)
+    .bind(r.run_id, r.stage, r.detail ?? null, r.neurons ?? 0, JSON.stringify(log), now).run();
+}
+
+export async function getProgress(env: Env, limit = 20): Promise<ProgressRow[]> {
+  const r = await env.DB.prepare("SELECT * FROM run_progress ORDER BY updated_at DESC LIMIT ?").bind(limit).all<ProgressRow>();
+  return r.results ?? [];
+}
+
+export async function clearProgress(env: Env, run_id: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM run_progress WHERE run_id=?").bind(run_id).run();
+}
+
 export async function publishTopic(env: Env, row: { slug: string; title: string; mode: Mode; model_id: string; chapters: number }): Promise<void> {
   await env.DB.prepare(`INSERT INTO topics (slug,title,mode,model_id,chapters,published_at) VALUES (?,?,?,?,?,?)
     ON CONFLICT(slug) DO UPDATE SET title=excluded.title, mode=excluded.mode, model_id=excluded.model_id,

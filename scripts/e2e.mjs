@@ -61,7 +61,9 @@ class StorageSqlMock {
 
 async function makeEnv({ mockAI = "1", mockGithub = "1", aiMode = "json" } = {}) {
   const db = new DatabaseSync(":memory:");
-  db.exec(await readFile(P("migrations/0001_init.sql"), "utf8"));
+  for (const f of ["0001_init.sql", "0003_progress.sql"]) {
+    db.exec(await readFile(P("migrations", f), "utf8"));
+  }
   const doDb = new DatabaseSync(":memory:");
   const env = {
     ASSETS: { fetch: async (r) => new Response("<!doctype html><title>shell</title>", { headers: { "Content-Type": "text/html" } }) },

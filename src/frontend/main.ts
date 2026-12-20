@@ -64,8 +64,16 @@ async function renderHome() {
 
 /* ---------------- 投喂台 ---------------- */
 let selectedMode: Mode = "github";
+let agentPoll: number | null = null;
+let justSubmitted: any = null;
+let refreshingQueue = false;
+const STAGE_LABEL: Record<string, string> = {
+  queued: "排队中", research: "研究资料", generate: "AI 生成 / 修订", validate: "质检",
+  commit: "GitHub 提交", deploy: "Workers Builds 部署", error: "失败", published: "已上线"
+};
 
 async function renderAgent() {
+  if (agentPoll !== null) { clearInterval(agentPoll); agentPoll = null; }
   const models = await getJson<any>("/api/models");
   const tpl = await getJson<any>("/api/templates");
   const modelsList = models?.models ?? [];
@@ -90,7 +98,8 @@ async function renderAgent() {
           <label><select id="f-depth"><option value="deep">深档（章节更多）</option><option value="fast">快档</option></select></label>
           <label><select id="f-priority"><option value="night">夜间队列</option><option value="now">立即生成</option></select></label>
           <label><input type="checkbox" id="f-cover"> 小红书封面卡用 AI 生图（默认关，省额度）</label>
-        </div></div>
+        </div>
+        <div class="hint" id="priority-hint" style="margin-top:8px"></div></div>
       <div class="err" id="f-err"></div>
       <button type="button" class="btn primary" id="f-submit">提交到队列</button>
       <button type="button" class="btn" id="f-night" style="margin-left:8px">手动触发夜间批次</button>
@@ -101,12 +110,17 @@ async function renderAgent() {
         <div id="q-text" style="font-size:12px;color:var(--muted)">读取中…</div></div>
       <div class="panel" style="margin-top:16px"><h2>队列</h2><p class="hint">额度用完暂停，次日夜里自动继续</p>
         <div class="queue-list" id="q-list"></div></div>
+      <div class="panel" style="margin-top:16px"><h2>实时执行过程</h2>
+        <div id="live-progress" class="live-progress">当前无执行中的任务</div>
+        <div id="live-log" class="live-log"></div></div>
     </div></div>`;
 
   const titleEl = document.getElementById("f-title") as HTMLInputElement;
   const modelEl = document.getElementById("f-model") as unknown as HTMLSelectElement;
   const depthEl = document.getElementById("f-depth") as unknown as HTMLSelectElement;
+  const priorityEl = document.getElementById("f-priority") as unknown as HTMLSelectElement;
   const errEl = document.getElementById("f-err")!;
+  let lastRunning = false;
 
   (app.querySelectorAll("[data-mode]") as unknown as HTMLButtonElement[]).forEach(b => b.onclick = () => {
     selectedMode = b.dataset.mode as Mode;
@@ -122,21 +136,37 @@ async function renderAgent() {
   modelEl.onchange = updateBudget; depthEl.onchange = updateBudget;
   await updateBudget();
 
+  const updatePriorityHint = () => {
+    const hint = document.getElementById("priority-hint");
+    if (!hint) return;
+    hint.textContent = priorityEl.value !== "now"
+      ? "夜间队列：任务按提交顺序排队，由夜间 Cron 自动启动。"
+      : lastRunning
+        ? "当前有任务生成中：该主题会先入队并置顶，当前任务完成后会立即优先生成。"
+        : "当前空闲：提交后会立即启动（仍先入队，排在最优先位置）。";
+  };
+  priorityEl.onchange = updatePriorityHint;
+  updatePriorityHint();
+
   document.getElementById("f-submit")!.onclick = async () => {
     errEl.textContent = "";
     const title = titleEl.value.trim();
     if (title.length < 2) { errEl.textContent = "必须输入知识主题"; return; }
     const r = await api("/api/agent/topics", { method: "POST", body: JSON.stringify({
       title, model_id: modelEl.value, mode: selectedMode, depth: depthEl.value,
-      priority: (document.getElementById("f-priority") as unknown as HTMLSelectElement).value,
+      priority: priorityEl.value,
       cover_ai_image: (document.getElementById("f-cover") as HTMLInputElement).checked
     }) });
     const d = await r.json() as any;
     if (!r.ok) { errEl.textContent = d.error ?? "提交失败"; return; }
     titleEl.value = "";
     errEl.style.color = "var(--good)";
-    errEl.textContent = `已入队：${d.title}（${d.slug}，预计 ${d.est_neurons} Neurons）`;
+    errEl.textContent = `已入队：${d.title}（${d.slug}，预计 ${d.est_neurons} Neurons）${d.busy ? " · 当前有任务执行中，完成后优先生成" : ""}`;
     setTimeout(() => { errEl.textContent = ""; errEl.style.color = "var(--bad)"; }, 5000);
+    justSubmitted = { ...d, status: d.status ?? "queued", used_neurons: d.used_neurons ?? 0,
+      run_id: d.run_id ?? null, attempts: d.attempts ?? 0, error: null,
+      created_at: d.created_at ?? Date.now(), updated_at: d.updated_at ?? Date.now() };
+    setTimeout(() => { if (justSubmitted?.id === d.id) justSubmitted = null; }, 30000);
     await refreshQueue();
   };
   document.getElementById("f-night")!.onclick = async () => {
@@ -145,19 +175,50 @@ async function renderAgent() {
     await refreshQueue();
   };
   const refreshQueue = async () => {
-    if (!key()) { document.getElementById("q-text")!.textContent = "设置密钥后可见额度与队列"; return; }
-    const s = await getJson<any>("/api/agent/queue");
-    if (!s) { document.getElementById("q-text")!.textContent = "读取失败（密钥是否有效？）"; return; }
-    const pct = Math.min(100, Math.round((s.estimated / s.free) * 100));
-    (document.getElementById("q-bar") as HTMLElement).style.width = `${pct}%`;
-    document.getElementById("q-text")!.textContent = `${s.day} · 已排产 ${s.estimated} / ${s.free} Neurons · 剩余 ${s.remaining}${s.quota_paused ? " · 已暂停等明日" : ""}`;
-    document.getElementById("q-list")!.innerHTML = s.queue.length ? s.queue.map((q: any) => `
-      <div class="queue-item"><div class="row"><b>${esc(q.title)}</b><span class="st ${esc(q.status)}">${esc(q.status)}</span></div>
-        <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${esc(q.priority)}</div>
-        ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}</div>`).join("")
-      : `<div class="empty" style="padding:16px">队列为空</div>`;
+    const qText = document.getElementById("q-text")!;
+    const qList = document.getElementById("q-list")!;
+    const qBar = document.getElementById("q-bar") as HTMLElement;
+    if (!key()) { qText.textContent = "设置密钥后可见额度与队列"; return; }
+    if (refreshingQueue) return;
+    refreshingQueue = true;
+    try {
+      const s = await getJson<any>("/api/agent/queue");
+      if (!s) { qText.textContent = "读取失败（密钥是否有效？）"; return; }
+      lastRunning = !!s.running;
+      updatePriorityHint();
+      const progress: any[] = s.progress ?? [];
+      const active = lastRunning ? (progress.find((p: any) => p.stage !== "published") ?? progress[0]) : null;
+      const live = active ? Number(active.neurons ?? 0) : 0;
+      const used = Number(s.actual ?? 0) + live;
+      const barUsed = Math.max(Number(s.estimated ?? 0), used);
+      qBar.style.width = `${Math.min(100, Math.round((barUsed / Math.max(Number(s.free ?? 1), 1)) * 100))}%`;
+      qText.textContent = `${s.day} · 已消耗 ${used} / 已排产 ${s.estimated} / 免费 ${s.free} Neurons · 剩余 ${Math.max(0, Number(s.free ?? 0) - barUsed)}${live ? `（含进行中 ${live}）` : ""}${s.quota_paused ? " · 已暂停等明日" : ""}`;
+
+      const rows: any[] = [...(s.queue ?? [])];
+      if (justSubmitted && !rows.some((x: any) => x.id === justSubmitted.id)) rows.unshift(justSubmitted);
+      qList.innerHTML = rows.length ? rows.map((q: any) => {
+        const pr = q.run_id ? progress.find((p: any) => p.run_id === q.run_id) : null;
+        return `<div class="queue-item"><div class="row"><b>${esc(q.title)}</b><span class="st ${esc(q.status)}">${esc(STAGE_LABEL[q.status] ?? q.status)}</span></div>
+        <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${q.priority === "now" ? "立即生成（置顶）" : "夜间队列"}</div>
+        ${pr ? `<div class="progress-line">${esc(STAGE_LABEL[pr.stage] ?? pr.stage)}：${esc(pr.detail ?? "")}${pr.neurons ? ` · 已用 ${pr.neurons} Neurons` : ""}</div>` : ""}
+        ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}</div>`;
+      }).join("") : `<div class="empty" style="padding:16px">队列为空</div>`;
+
+      const lp = document.getElementById("live-progress")!;
+      const ll = document.getElementById("live-log")!;
+      if (!active) {
+        lp.textContent = "当前无执行中的任务";
+        ll.innerHTML = "";
+      } else {
+        lp.innerHTML = `<b>${esc(STAGE_LABEL[active.stage] ?? active.stage)}</b> · ${esc(active.detail ?? "")}${active.neurons ? ` · 已用 ${active.neurons} Neurons` : ""}`;
+        let log: any[] = [];
+        try { log = JSON.parse(active.log ?? "[]"); } catch { /* 忽略坏数据 */ }
+        ll.innerHTML = log.map((e: any) => `<div class="log-line"><span>${esc(new Date(e.at ?? Date.now()).toLocaleTimeString("zh-CN", { hour12: false }))}</span> <b>${esc(STAGE_LABEL[e.stage] ?? e.stage)}</b> ${esc(e.detail ?? "")}</div>`).join("");
+      }
+    } finally { refreshingQueue = false; }
   };
   await refreshQueue();
+  agentPoll = window.setInterval(() => { void refreshQueue(); }, 2000);
 }
 
 /* ---------------- 组件交互增强 ---------------- */
@@ -276,6 +337,7 @@ function hydrateComponents() {
 
 /* ---------------- 路由与设置 ---------------- */
 async function route() {
+  if (agentPoll !== null) { clearInterval(agentPoll); agentPoll = null; }
   if (document.body.dataset.page === "topic") {
     hydrateComponents();
     initRecorder(document.body.dataset.slug ?? "topic");

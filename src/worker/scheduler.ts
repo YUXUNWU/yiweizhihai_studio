@@ -6,7 +6,7 @@ import modelsCatalog from "../shared/models.json";
 import templatesCatalog from "../shared/templates.json";
 import type { ModelCatalog, TemplateCatalog } from "../shared/types";
 import { nextQueued, getLedger, reserveBudget, releaseBudget, commitActual, pauseQuota,
-  setQueueStatus, upsertRun, publishTopic, getQueue } from "./db";
+  setQueueStatus, upsertRun, publishTopic, getQueue, clearProgress } from "./db";
 
 const CATALOG = modelsCatalog as ModelCatalog;
 const TPL = templatesCatalog as TemplateCatalog;
@@ -120,6 +120,7 @@ export class Scheduler extends DurableObject<Env> {
       // 非额度类失败：回队，明晚或链式续跑时重试（最多 3 次由队列 attempts 控制）
       await setQueueStatus(this.env, input.topic_id, "queued", { error: input.error ?? "生成失败", run_id: null });
     }
+    await clearProgress(this.env, input.run_id);
     this.setFlag("running", "0");
     this.setFlag("current", "{}");
 
@@ -138,6 +139,8 @@ export class Scheduler extends DurableObject<Env> {
       running: this.getFlag("running") === "1", queue: await getQueue(this.env, 50)
     };
   }
+
+  async isRunning(): Promise<boolean> { this.ensure(); return this.getFlag("running") === "1"; }
 
   async unlock(): Promise<void> { this.ensure(); this.setFlag("running", "0"); this.setFlag("current", "{}"); }
 }

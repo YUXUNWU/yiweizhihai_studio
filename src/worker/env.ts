@@ -5,11 +5,12 @@ export interface WorkflowBinding { create(options?: { id?: string; params?: unkn
 /** Browser Run 可选绑定：配置存在时才作为抓取回退 */
 export interface BrowserBinding { fetch(url: string): Promise<Response>; }
 
-/** 调度器 DO 的 RPC 面（tick / finish / status / unlock） */
+/** 调度器 DO 的 RPC 面（tick / finish / status / unlock / isRunning） */
 export interface SchedulerStub {
   tick(trigger?: string): Promise<unknown>;
   finish(input: unknown): Promise<unknown>;
   status(): Promise<unknown>;
+  isRunning(): Promise<boolean>;
   unlock(): Promise<void>;
 }
 export interface SchedulerNamespace {

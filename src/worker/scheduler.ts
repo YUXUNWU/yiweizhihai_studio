@@ -117,17 +117,21 @@ export class Scheduler extends DurableObject<Env> {
       await setQueueStatus(this.env, input.topic_id, "quota_paused", { error: input.error ?? "额度耗尽" });
     } else {
       await releaseBudget(this.env, est, day);
-      // 非额度类失败：回队，明晚或链式续跑时重试（最多 3 次由队列 attempts 控制）
-      await setQueueStatus(this.env, input.topic_id, "queued", { error: input.error ?? "生成失败", run_id: null });
+      // 非额度类失败（含模型退役）落到 failed 终态，不再自动回队阻塞后续任务；
+      // 用户在队列里改模型重试即可重新入队。
+      await setQueueStatus(this.env, input.topic_id, "failed", {
+        error: input.error ?? "生成失败", run_id: null
+      });
     }
     await clearProgress(this.env, input.run_id);
     this.setFlag("running", "0");
     this.setFlag("current", "{}");
 
-    if (input.ok && !input.quota) {
+    // 成功或终态失败都要继续跑下一条，避免一个坏任务卡住整个队列
+    if (!input.quota) {
       return { chained: await this.tick("chain") };
     }
-    return { chained: { status: input.quota ? "quota_paused" : "busy", day } };
+    return { chained: { status: "quota_paused", day } };
   }
 
   async status(): Promise<{ day: string; free: number; estimated: number; actual: number; quota_paused: boolean; running: boolean; queue: unknown[] }> {

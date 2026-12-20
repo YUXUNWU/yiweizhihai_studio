@@ -69,14 +69,14 @@ let justSubmitted: any = null;
 let refreshingQueue = false;
 const STAGE_LABEL: Record<string, string> = {
   queued: "排队中", research: "研究资料", generate: "AI 生成 / 修订", validate: "质检",
-  commit: "GitHub 提交", deploy: "Workers Builds 部署", error: "失败", published: "已上线"
+  commit: "GitHub 提交", deploy: "Workers Builds 部署", error: "失败", failed: "失败（可重试）", published: "已上线"
 };
 
 async function renderAgent() {
   if (agentPoll !== null) { clearInterval(agentPoll); agentPoll = null; }
   const models = await getJson<any>("/api/models");
   const tpl = await getJson<any>("/api/templates");
-  const modelsList = models?.models ?? [];
+  const modelsList = (models?.models ?? []).filter((m: any) => !m.retired && !models?.excluded?.includes(m.id));
   const modes = tpl?.modes ?? [];
 
   app.innerHTML = `
@@ -148,6 +148,28 @@ async function renderAgent() {
   priorityEl.onchange = updatePriorityHint;
   updatePriorityHint();
 
+  const qListEl = document.getElementById("q-list")!;
+  qListEl.addEventListener("click", async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-retry]");
+    if (!btn) return;
+    const id = btn.dataset.retry!;
+    const sel = qListEl.querySelector(`select[data-retry-model="${CSS.escape(id)}"]`) as HTMLSelectElement | null;
+    const modelId = sel?.value;
+    if (!modelId) { errEl.style.color = "var(--bad)"; errEl.textContent = "请先选择一个可用模型"; return; }
+    btn.setAttribute("disabled", "true");
+    try {
+      const r = await api(`/api/agent/topics/${encodeURIComponent(id)}/retry`, {
+        method: "POST", body: JSON.stringify({ model_id: modelId })
+      });
+      const d = await r.json() as any;
+      if (!r.ok) { errEl.style.color = "var(--bad)"; errEl.textContent = d.error ?? "重试失败"; return; }
+      errEl.style.color = "var(--good)";
+      errEl.textContent = `已改为 ${modelId} 并重新入队${d.busy ? "（当前任务完成后优先生成）" : ""}`;
+      setTimeout(() => { errEl.textContent = ""; errEl.style.color = "var(--bad)"; }, 5000);
+      await refreshQueue();
+    } finally { btn.removeAttribute("disabled"); }
+  });
+
   document.getElementById("f-submit")!.onclick = async () => {
     errEl.textContent = "";
     const title = titleEl.value.trim();
@@ -198,10 +220,16 @@ async function renderAgent() {
       if (justSubmitted && !rows.some((x: any) => x.id === justSubmitted.id)) rows.unshift(justSubmitted);
       qList.innerHTML = rows.length ? rows.map((q: any) => {
         const pr = q.run_id ? progress.find((p: any) => p.run_id === q.run_id) : null;
+        const canRetry = ["failed", "queued", "quota_paused"].includes(q.status);
+        const known = modelsList.some((m: any) => m.id === q.model_id);
+        const options = (known ? "" : `<option value="" disabled selected>${esc(q.model_id)}（已退役/不可用）</option>`)
+          + modelsList.map((m: any) => `<option value="${esc(m.id)}" ${m.id === q.model_id ? "selected" : ""}>${esc(m.label)} · ${esc(m.tier)}</option>`).join("");
+        const retry = canRetry ? `<div class="retry-row"><select data-retry-model="${esc(q.id)}">${options}</select>
+          <button type="button" class="mini" data-retry="${esc(q.id)}">改模型重试</button></div>` : "";
         return `<div class="queue-item"><div class="row"><b>${esc(q.title)}</b><span class="st ${esc(q.status)}">${esc(STAGE_LABEL[q.status] ?? q.status)}</span></div>
         <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${q.priority === "now" ? "立即生成（置顶）" : "夜间队列"}</div>
         ${pr ? `<div class="progress-line">${esc(STAGE_LABEL[pr.stage] ?? pr.stage)}：${esc(pr.detail ?? "")}${pr.neurons ? ` · 已用 ${pr.neurons} Neurons` : ""}</div>` : ""}
-        ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}</div>`;
+        ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}${retry}</div>`;
       }).join("") : `<div class="empty" style="padding:16px">队列为空</div>`;
 
       const lp = document.getElementById("live-progress")!;

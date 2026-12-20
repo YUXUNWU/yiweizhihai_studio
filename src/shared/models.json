@@ -57,14 +57,14 @@
     },
     {
       "id": "@cf/nvidia/nemotron-3-120b-a12b",
-      "label": "Nemotron 3 120B",
+      "label": "Nemotron 3 120B（已退役）",
       "license": "开放权重",
       "neurons_in_per_m": 45455,
       "neurons_out_per_m": 136364,
       "tier": "贵",
-      "strength": "256K 上下文，长材料一次性消化",
-      "recommended": "需要长上下文的少数深档主题（会明显压缩当日产能）",
-      "retired": false
+      "strength": "256K 上下文，但 Workers AI 已返回 410 / 5028，不可再选用",
+      "recommended": "已退役，请改用白名单内其他模型",
+      "retired": true
     },
     {
       "id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",

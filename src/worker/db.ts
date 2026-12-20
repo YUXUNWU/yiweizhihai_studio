@@ -22,6 +22,17 @@ export async function insertQueue(env: Env, row: Omit<QueueRow, "updated_at">): 
       row.status, row.est_neurons, row.used_neurons, row.run_id, row.attempts, row.error, row.created_at, row.created_at).run();
 }
 
+export async function getQueueRow(env: Env, id: string): Promise<QueueRow | null> {
+  return await env.DB.prepare("SELECT * FROM topic_queue WHERE id=?").bind(id).first<QueueRow>() ?? null;
+}
+
+/** 用户改模型重试：重置为 queued，重算预算，清掉旧 run/error */
+export async function updateQueueRetry(env: Env, id: string, model_id: string, est_neurons: number): Promise<void> {
+  await env.DB.prepare(`UPDATE topic_queue SET model_id=?, est_neurons=?, status='queued',
+    error=NULL, run_id=NULL, used_neurons=0, attempts=0, updated_at=? WHERE id=?`)
+    .bind(model_id, est_neurons, Date.now(), id).run();
+}
+
 export async function setQueueStatus(env: Env, id: string, status: QueueStatus, extra: { run_id?: string | null; error?: string | null; used_neurons?: number } = {}): Promise<void> {
   await env.DB.prepare("UPDATE topic_queue SET status=?, run_id=COALESCE(?,run_id), error=?, used_neurons=COALESCE(?,used_neurons), updated_at=? WHERE id=?")
     .bind(status, extra.run_id ?? null, extra.error ?? null, extra.used_neurons ?? null, Date.now(), id).run();

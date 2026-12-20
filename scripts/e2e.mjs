@@ -61,7 +61,7 @@ class StorageSqlMock {
 
 async function makeEnv({ mockAI = "1", mockGithub = "1", aiMode = "json" } = {}) {
   const db = new DatabaseSync(":memory:");
-  for (const f of ["0001_init.sql", "0003_progress.sql"]) {
+  for (const f of ["0001_init.sql", "0003_progress.sql", "0004_repair_retired.sql"]) {
     db.exec(await readFile(P("migrations", f), "utf8"));
   }
   const doDb = new DatabaseSync(":memory:");
@@ -151,7 +151,7 @@ async function run() {
     ["图解 Redis 持久化", "@cf/openai/gpt-oss-20b", "xhs", "night"],
     ["为什么需要消息队列？", "@cf/google/gemma-4-26b-a4b-it", "zhihu", "night"],
     ["消息队列演进史", "@cf/openai/gpt-oss-120b", "wechat", "night"],
-    ["Kafka 深入实战", "@cf/nvidia/nemotron-3-120b-a12b", "github", "night"]
+    ["Kafka 深入实战", "@cf/openai/gpt-oss-20b", "github", "night"]
   ];
   const ids = [];
   for (const [title, model_id, mode, priority] of batch) {
@@ -161,6 +161,8 @@ async function run() {
   }
   r = await J(await W.default.fetch(req("/api/agent/topics", { method: "POST", body: JSON.stringify({ title: batch[0][0], model_id: catalog.default, mode: "github" }) }), env));
   ok(r.status === 409, "重复主题被拒（幂等）");
+  r = await J(await W.default.fetch(req("/api/agent/topics", { method: "POST", body: JSON.stringify({ title: "退役模型测试", model_id: "@cf/nvidia/nemotron-3-120b-a12b", mode: "github" }) }), env));
+  ok(r.status === 400, "已退役模型不可再提交");
   r = await J(await W.default.fetch(req("/api/agent/queue"), env));
   ok(r.body.queue.length === 5, "D1 持久队列 5 条");
   ok(r.body.estimated === 0 && r.body.free === 10000, "未启动前账本为空");
@@ -224,7 +226,7 @@ async function run() {
   for (const [title, model_id, mode] of [
     ["低额度主题甲", "@cf/zai-org/glm-4.7-flash", "xhs"],
     ["低额度主题乙", "@cf/openai/gpt-oss-120b", "github"],
-    ["低额度主题丙", "@cf/nvidia/nemotron-3-120b-a12b", "wechat"]
+    ["低额度主题丙", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "wechat"]
   ]) {
     const rr = await J(await W.default.fetch(req("/api/agent/topics", { method: "POST", body: JSON.stringify({ title, model_id, mode, priority: "night" }) }), e4.env));
     ok(rr.status === 201, `低额度提交 ${title}`);

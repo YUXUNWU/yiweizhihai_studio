@@ -73,6 +73,9 @@ button{font:inherit;cursor:pointer}
 .st.running{background:#fff3d9;color:#a86a00}.st.published{background:#e4f7ee;color:var(--good)}
 .st.failed{background:#ffe9e9;color:var(--bad)}.st.quota_paused{background:#f0e9ff;color:var(--brand2)}
 .progress-line{margin-top:8px;padding:7px 10px;border-radius:8px;background:#f4f8ff;border:1px solid #dfe9ff;color:var(--brand);font-size:12px;animation:fade .25s ease}
+.retry-row{margin-top:8px;display:flex;gap:8px;align-items:center}
+.retry-row select{flex:1;min-width:0;padding:6px 8px;font-size:12px}
+.retry-row .mini{white-space:nowrap}
 .live-progress{min-height:34px;padding:10px 12px;border-radius:10px;background:#f4f8ff;border:1px solid #dfe9ff;font-size:13px;color:var(--ink)}
 .live-log{margin-top:10px;max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:5px}
 .log-line{font-size:12px;line-height:1.5;color:var(--ink);border-left:2px solid var(--brand);padding:4px 8px;background:#fafbff;border-radius:0 6px 6px 0}

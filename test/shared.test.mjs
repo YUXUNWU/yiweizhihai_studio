@@ -17,7 +17,7 @@ test("模型白名单：排除前沿/闭源模型，全部给出神经元单价"
   for (const m of catalog.models) {
     assert.ok(m.id.startsWith("@cf/"));
     assert.ok(m.neurons_in_per_m > 0 && m.neurons_out_per_m > m.neurons_in_per_m, `${m.id} 输出应比输入贵`);
-    assert.equal(m.retired, false);
+    assert.equal(S.isFreeModel(catalog, m.id), !m.retired, `${m.id} 退役状态应与可选状态一致`);
   }
   assert.ok(catalog.models.some(m => m.id === catalog.first_topic_model));
 });

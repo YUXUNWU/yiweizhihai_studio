@@ -5,7 +5,8 @@ import modelsCatalog from "../shared/models.json";
 import templatesCatalog from "../shared/templates.json";
 import type { ModelCatalog, TemplateCatalog } from "../shared/types";
 import { estimateNeurons, isFreeModel, toSlug, utcDay, recommendMode } from "../shared/budget";
-import { getQueue, getLedger, insertQueue, setQueueStatus, listTopics, upsertRun, getProgress } from "./db";
+import { getQueue, getLedger, insertQueue, setQueueStatus, listTopics, upsertRun, getProgress,
+  getQueueRow, updateQueueRetry } from "./db";
 import { schedulerStub } from "./scheduler";
 import { dailyFreeNeurons } from "./env";
 
@@ -56,6 +57,27 @@ async function handleApi(req: Request, env: Env, path: string, ctx?: ExecutionCo
     const id = path.split("/").pop();
     const r = await env.DB.prepare("SELECT * FROM runs WHERE run_id=?").bind(id).first();
     return r ? json(r) : fail("run 不存在", 404);
+  }
+
+  /** 队列项改模型重试：模型退役/生成失败后原地重跑，不必重新提交主题 */
+  const retryMatch = path.match(/^\/api\/agent\/topics\/([^/]+)\/retry$/);
+  if (retryMatch && method === "POST") {
+    if (!authorized(req, env)) return fail("未授权：请在设置中填写管理密钥", 401);
+    const id = decodeURIComponent(retryMatch[1]);
+    const b = await req.json().catch(() => ({})) as { model_id?: string };
+    const modelId = typeof b.model_id === "string" ? b.model_id : "";
+    if (!isFreeModel(CATALOG, modelId)) return fail(`模型不在免费白名单或已退役：${modelId}`);
+    const row = await getQueueRow(env, id);
+    if (!row) return fail("队列任务不存在");
+    if (!["failed", "queued", "quota_paused"].includes(row.status)) return fail("当前状态不能重试");
+    const est = estimateNeurons(CATALOG, modelId, row.depth, row.mode, TPL);
+    await updateQueueRetry(env, id, modelId, est);
+    const busy = await schedulerStub(env).isRunning();
+    if (row.priority === "now" && !busy) {
+      const wake = schedulerStub(env).tick("now");
+      if (ctx) ctx.waitUntil(wake); else await wake;
+    }
+    return json({ ok: true, id, model_id: modelId, est_neurons: est, status: "queued", busy });
   }
 
   /** 提交新主题：title / model_id / mode 三项必填 */

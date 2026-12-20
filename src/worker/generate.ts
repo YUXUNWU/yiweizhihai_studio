@@ -72,6 +72,80 @@ export interface GenerateProgress {
   neurons: number;
 }
 
+/** PDF 资源模式：按页分片，每页至少进入一次 AI 调用，确保整书内容都被可视化 */
+async function generateFromResource(
+  env: Env, payload: SubmitPayload & { slug: string }, catalog: ModelCatalog,
+  tpl: TemplateCatalog, res: ResearchResult, onProgress?: (p: GenerateProgress) => void
+): Promise<Generated> {
+  const mode = payload.mode, modelId = payload.model_id;
+  const t: any = tpl.modes.find(m => m.id === mode);
+  const fallback = () => {
+    const topic = buildMockTopic({ slug: payload.slug, title: payload.title, mode, model_id: modelId, depth: payload.depth ?? "deep" }, catalog, tpl);
+    topic.chapters.forEach(c => { c.sources = [...new Set([...c.sources, ...res.sources.slice(0, 2)])]; });
+    topic.summary = `${topic.summary} 资料来源：用户上传 PDF《${res.resourceTitle ?? payload.title}》共 ${res.pageCount ?? res.items.length} 页。`;
+    return topic;
+  };
+  if (isMockAI(env)) return { topic: fallback(), neurons: 0, source: "mock", errors: [] };
+
+  const pageItems = res.items;
+  const chapterCount = Math.max(t.min_chapters, Math.min(t.max_chapters, pageItems.length));
+  const groups = Array.from({ length: chapterCount }, (_, i) => {
+    const start = Math.floor(i * pageItems.length / chapterCount);
+    const end = Math.floor((i + 1) * pageItems.length / chapterCount);
+    return pageItems.slice(start, Math.max(start + 1, end));
+  });
+  const sections: string[] = t.required_sections ?? [];
+  const chapters: any[] = [];
+  let neurons = 0;
+
+  for (let i = 0; i < chapterCount; i++) {
+    const group = groups[i];
+    const component = i === 0 ? t.required_first : i === chapterCount - 1 ? t.required_last : t.components[i % t.components.length];
+    const isFaq = i === chapterCount - 2 && sections.includes("FAQ");
+    const isRefs = i === chapterCount - 1 && sections.includes("参考");
+    const id = isFaq ? "faq" : isRefs ? "refs" : `ch-pdf-${i + 1}`;
+    const title = isFaq ? "FAQ" : isRefs ? "参考" : `第 ${i + 1} 章 · PDF 第 ${group[0]?.page ?? i + 1}${group.length > 1 ? `-${group[group.length - 1].page}` : ""} 页`;
+    const sourceText = group.map(it => `【${it.title}】${it.text.slice(0, 4000)}`).join("\n").slice(0, 20000);
+    const prompt = `你是知识可视化编辑。只基于用户上传 PDF 的这些页面内容，输出一个章节 JSON 对象（不要解释、不要 markdown 代码块）。
+模板=${t.label}；章节 ${i + 1}/${chapterCount}；组件固定为 ${component}；id="${id}"；title="${title}"；script 不超过 ${t.max_script_chars} 字。
+${componentRules()}
+必须覆盖本组每一页的全部要点，不能编造页面之外的事实；props 要用这些要点做可视化；sources 必须逐页列出下面的 pdf:// 地址。
+页面原文（页码即来源）：
+${sourceText}`;
+    onProgress?.({ stage: "generate", detail: `PDF 第 ${group[0]?.page ?? "?"} 页起 → 第 ${i + 1}/${chapterCount} 章生成中…`, neurons });
+    const r = await callAI(env, modelId, prompt, 3000);
+    neurons += measureNeurons(catalog, modelId, prompt, r.text);
+    let chapter: any;
+    try { chapter = extractJson(r.text); } catch { throw new AiCallError("BAD_JSON", `PDF 第 ${i + 1} 章返回非 JSON`); }
+    chapter.id = id; chapter.title = title; chapter.component = component;
+    chapter.sources = group.map(it => it.url);
+    chapters.push(chapter);
+    onProgress?.({ stage: "generate", detail: `PDF 第 ${i + 1}/${chapterCount} 章完成（累计 ${neurons} Neurons）`, neurons });
+  }
+
+  const topic: TopicDSL = {
+    slug: payload.slug, title: payload.title, mode, model_id: modelId,
+    depth: payload.depth ?? "deep",
+    summary: `本主题完整可视化用户上传的《${res.resourceTitle ?? payload.title}》（${res.pageCount ?? pageItems.length} 页），按页顺序拆为 ${chapterCount} 章，覆盖全部页面。`,
+    tags: ["PDF资源", "知识可视化", ...(payload.title.slice(0, 12).split(/\s+/).filter(Boolean) as string[])],
+    chapters
+  } as TopicDSL;
+  let v = validateTopic(topic, catalog, tpl);
+  if (v.ok) return { topic, neurons, source: "ai", errors: [] };
+
+  const repairPrompt = `下面是根据 PDF 生成的章节 JSON，但未通过质检。请只输出修正后的完整 JSON 对象，保持每章 sources 的 pdf:// 地址不变，覆盖全部页面：
+${JSON.stringify(topic)}
+质检错误：${v.errors.slice(0, 20).join("；")}`;
+  const fixedText = (await callAI(env, modelId, repairPrompt, 4000)).text;
+  neurons += measureNeurons(catalog, modelId, repairPrompt, fixedText);
+  let fixed: TopicDSL;
+  try { fixed = extractJson(fixedText) as TopicDSL; } catch { throw new AiCallError("BAD_JSON", "PDF 修订返回非 JSON"); }
+  fixed.slug = payload.slug; fixed.title = payload.title; fixed.mode = mode; fixed.model_id = modelId; fixed.depth = payload.depth ?? "deep";
+  v = validateTopic(fixed, catalog, tpl);
+  if (v.ok) return { topic: fixed, neurons, source: "ai-then-revised", errors: [] };
+  return { topic: fallback(), neurons, source: "mock", errors: v.errors };
+}
+
 /** 生成 → 质检 → 最多两轮修订 → 仍不达标则降级离线模板（但保留研究来源） */
 export async function generateTopic(
   env: Env, payload: SubmitPayload & { slug: string }, catalog: ModelCatalog,
@@ -86,6 +160,9 @@ export async function generateTopic(
     return t;
   };
   if (isMockAI(env)) return { topic: fallback(), neurons: 0, source: "mock", errors: [] };
+  if (payload.source_type === "resource" && res.items.length) {
+    return generateFromResource(env, payload, catalog, tpl, res, onProgress);
+  }
 
   const base = `你是知识可视化编辑。请为主题「${payload.title}」生成一份结构化知识页 DSL（只输出一个 JSON 对象，不要解释、不要 markdown 代码块）。
 ${tplRules(tpl, mode)}

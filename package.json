@@ -22,6 +22,11 @@
     "typescript": "^5.9.0",
     "wrangler": "^4.34.0"
   },
-  "engines": { "node": ">=20" },
-  "license": "MIT"
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "pdfjs-dist": "^4.10.38"
+  }
 }

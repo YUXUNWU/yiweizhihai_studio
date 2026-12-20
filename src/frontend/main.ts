@@ -63,6 +63,10 @@ async function renderHome() {
 }
 
 /* ---------------- 投喂台 ---------------- */
+import * as pdfjsLib from "pdfjs-dist/build/pdf.mjs";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+
 let selectedMode: Mode = "github";
 let agentPoll: number | null = null;
 let justSubmitted: any = null;
@@ -89,6 +93,12 @@ async function renderAgent() {
       <h2>新建生成任务</h2><p class="hint">一次可提交多个主题，队列按提交顺序串行生成</p>
       <div class="field"><label>知识主题 <span class="sub">必填</span></label>
         <input type="text" id="f-title" placeholder="例如：Raft 共识算法 / Redis 持久化 / 从零理解 Transformer"></div>
+      <div class="field"><label>资料来源 <span class="sub">搜索爬取或整本 PDF</span></label>
+        <select id="f-source"><option value="search">搜索 + 公开抓取（默认）</option><option value="resource">上传 PDF 书（整本可视化）</option></select>
+        <div id="pdf-field" hidden style="margin-top:8px">
+          <input type="file" id="f-pdf" accept="application/pdf,.pdf">
+          <div class="hint" id="pdf-hint" style="margin-top:6px">PDF 在浏览器本地逐页提取文字；服务端只接收每页文本，不上传原始文件。扫描版需先 OCR。</div>
+        </div></div>
       <div class="field"><label>AI 大模型 <span class="sub">必填 · CF 免费范畴内均可选</span></label>
         <select id="f-model">${modelsList.map((m: any) => `<option value="${esc(m.id)}" ${m.id === models?.first_topic_model ? "selected" : ""}>${esc(m.label)} · ${esc(m.tier)} · ${esc(m.recommended)}</option>`).join("")}</select>
         <div class="hint" id="model-hint" style="margin-top:6px">选择后显示预计 Neurons 消耗</div></div>
@@ -117,11 +127,30 @@ async function renderAgent() {
     </div></div>`;
 
   const titleEl = document.getElementById("f-title") as HTMLInputElement;
+  const sourceEl = document.getElementById("f-source") as unknown as HTMLSelectElement;
+  const pdfField = document.getElementById("pdf-field")!;
+  const pdfEl = document.getElementById("f-pdf") as HTMLInputElement;
+  const pdfHint = document.getElementById("pdf-hint")!;
   const modelEl = document.getElementById("f-model") as unknown as HTMLSelectElement;
   const depthEl = document.getElementById("f-depth") as unknown as HTMLSelectElement;
   const priorityEl = document.getElementById("f-priority") as unknown as HTMLSelectElement;
   const errEl = document.getElementById("f-err")!;
   let lastRunning = false;
+
+  sourceEl.onchange = () => { pdfField.hidden = sourceEl.value !== "resource"; };
+  const extractPdf = async (file: File) => {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const pdf = await pdfjsLib.getDocument({ data }).promise;
+    const pages: { page: number; text: string }[] = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      const text = content.items.map((it: any) => String(it.str ?? "")).join(" ").replace(/\s+/g, " ").trim();
+      if (text) pages.push({ page: i, text: text.slice(0, 20000) });
+    }
+    await pdf.destroy();
+    return { pages, numPages: pdf.numPages };
+  };
 
   (app.querySelectorAll("[data-mode]") as unknown as HTMLButtonElement[]).forEach(b => b.onclick = () => {
     selectedMode = b.dataset.mode as Mode;
@@ -196,13 +225,37 @@ async function renderAgent() {
   });
 
   document.getElementById("f-submit")!.onclick = async () => {
+    errEl.style.color = "var(--bad)";
     errEl.textContent = "";
     const title = titleEl.value.trim();
     if (title.length < 2) { errEl.textContent = "必须输入知识主题"; return; }
+    const sourceType = sourceEl.value;
+    let resourceId: string | undefined;
+    if (sourceType === "resource") {
+      const file = pdfEl.files?.[0];
+      if (!file) { errEl.textContent = "请选择一个 PDF 文件"; return; }
+      try {
+        pdfHint.textContent = `正在本地提取《${file.name}》文字…`;
+        const { pages, numPages } = await extractPdf(file);
+        if (!pages.length) { errEl.textContent = "PDF 未提取到文字：扫描版请先 OCR"; return; }
+        const ur = await api("/api/agent/resources", { method: "POST", body: JSON.stringify({
+          title, file_name: file.name, pages
+        }) });
+        const ud = await ur.json() as any;
+        if (!ur.ok) { errEl.textContent = ud.error ?? "资源上传失败"; return; }
+        resourceId = ud.id;
+        pdfHint.textContent = `已提取 ${ud.page_count}/${numPages} 页文字（${ud.chars} 字符），生成时逐页覆盖`;
+      } catch (e) {
+        errEl.textContent = `PDF 解析失败：${String(e)}`;
+        pdfHint.textContent = "请选择可复制文字的 PDF；扫描版需先 OCR";
+        return;
+      }
+    }
     const r = await api("/api/agent/topics", { method: "POST", body: JSON.stringify({
       title, model_id: modelEl.value, mode: selectedMode, depth: depthEl.value,
       priority: priorityEl.value,
-      cover_ai_image: (document.getElementById("f-cover") as HTMLInputElement).checked
+      cover_ai_image: (document.getElementById("f-cover") as HTMLInputElement).checked,
+      source_type: sourceType, resource_id: resourceId
     }) });
     const d = await r.json() as any;
     if (!r.ok) { errEl.textContent = d.error ?? "提交失败"; return; }
@@ -258,7 +311,7 @@ async function renderAgent() {
           <button type="button" class="mini" data-move="up" data-move-id="${esc(q.id)}" ${idx === 0 ? "disabled" : ""}>↑ 上移</button>
           <button type="button" class="mini" data-move="down" data-move-id="${esc(q.id)}" ${idx === rows.length - 1 ? "disabled" : ""}>↓ 下移</button></div>` : "";
         return `<div class="queue-item"><div class="row"><b>${esc(q.title)}</b><span class="st ${esc(q.status)}">${esc(STAGE_LABEL[q.status] ?? q.status)}</span></div>
-        <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${q.priority === "now" ? "立即生成（置顶）" : "夜间队列"} · 第 ${idx + 1} 位</div>
+        <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${q.priority === "now" ? "立即生成（置顶）" : "夜间队列"}${q.source_type === "resource" ? " · [PDF资源]" : ""} · 第 ${idx + 1} 位</div>
         ${pr ? `<div class="progress-line">${esc(STAGE_LABEL[pr.stage] ?? pr.stage)}：${esc(pr.detail ?? "")}${pr.neurons ? ` · 已用 ${pr.neurons} Neurons` : ""}</div>` : ""}
         ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}${retry}${move}</div>`;
       }).join("") : `<div class="empty" style="padding:16px">队列为空</div>`;

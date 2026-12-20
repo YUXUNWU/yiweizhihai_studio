@@ -24,6 +24,7 @@ for (const f of ["index.html", "style.css", "favicon.svg"]) {
 }
 await copyFile(P("src/shared/models.json"), P("public/models.json"));
 await copyFile(P("src/shared/templates.json"), P("public/templates.json"));
+await copyFile(P("node_modules/pdfjs-dist/build/pdf.worker.min.mjs"), P("public/pdf.worker.min.mjs"));
 
 // 2) 共享纯逻辑打成 Node 可用 ESM：构建期质检 + 测试复用
 await build({

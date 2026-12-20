@@ -74,7 +74,8 @@ export class Scheduler extends DurableObject<Env> {
         params: {
           topic_id: row.id, run_id: runId, title: row.title, slug: row.slug,
           mode: row.mode, model_id: row.model_id, depth: row.depth,
-          cover_ai_image: !!row.cover_ai_image, trigger
+          cover_ai_image: !!row.cover_ai_image, trigger,
+          source_type: row.source_type, resource_id: row.resource_id
         }
       });
     } catch (e) {

@@ -1,10 +1,13 @@
 import type { Env } from "./env";
+import { getResource } from "./db";
 
 export interface ResearchResult {
   summary: string;
   sources: string[];
-  items: { title: string; url: string; text: string }[];
+  items: { title: string; url: string; text: string; page?: number }[];
   channel: string;
+  resourceTitle?: string;
+  pageCount?: number;
 }
 
 const strip = (html: string) => html.replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -71,4 +74,28 @@ export async function research(env: Env, title: string): Promise<ResearchResult>
   }
   const summary = items.map(i => `【${i.title}】${i.text.slice(0, 700)}`).join("\n").slice(0, 5000);
   return { summary, sources: items.map(i => i.url), items, channel: channels.join("+") };
+}
+
+/** PDF 资源模式：研究材料完全来自用户上传的书，不再搜索/爬取网页 */
+export async function researchResource(env: Env, resourceId: string): Promise<ResearchResult> {
+  const row = await getResource(env, resourceId);
+  if (!row) throw new Error("PDF 资源不存在或已被清理");
+  let pages: { page: number; text: string }[] = [];
+  try { pages = JSON.parse(row.pages_json) as typeof pages; } catch { throw new Error("PDF 资源文本已损坏"); }
+  if (!pages.length) throw new Error("PDF 资源没有可生成的页面文本");
+  const items = pages.map(p => ({
+    title: `${row.title} · 第 ${p.page} 页`,
+    url: `pdf://${row.id}#page=${p.page}`,
+    text: String(p.text ?? "").slice(0, 20000),
+    page: p.page
+  })).filter(i => i.text.trim().length > 0);
+  if (!items.length) throw new Error("PDF 未提取到任何文字（扫描版需先 OCR）");
+  return {
+    summary: items.map(i => `【${i.title}】${i.text}`).join("\n"),
+    sources: items.map(i => i.url),
+    items,
+    channel: `pdf-resource:${row.file_name ?? row.title} · ${pages.length} 页`,
+    resourceTitle: row.title,
+    pageCount: pages.length
+  };
 }

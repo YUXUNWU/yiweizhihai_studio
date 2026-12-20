@@ -15,6 +15,22 @@
       "model_id": "@cf/openai/gpt-oss-120b",
       "depth": "deep",
       "chapters": 8
+    },
+    {
+      "slug": "topic-05czzo2",
+      "title": "历史可视化演绎：四渡赤水",
+      "mode": "xhs",
+      "model_id": "@cf/openai/gpt-oss-120b",
+      "depth": "deep",
+      "chapters": 7
+    },
+    {
+      "slug": "topic-1vl8dws",
+      "title": "历史可视化：四渡赤水",
+      "mode": "xhs",
+      "model_id": "@cf/openai/gpt-oss-120b",
+      "depth": "deep",
+      "chapters": 7
     }
   ]
 }

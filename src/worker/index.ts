@@ -6,7 +6,7 @@ import templatesCatalog from "../shared/templates.json";
 import type { ModelCatalog, TemplateCatalog } from "../shared/types";
 import { estimateNeurons, isFreeModel, toSlug, utcDay, recommendMode } from "../shared/budget";
 import { getQueue, getLedger, insertQueue, setQueueStatus, listTopics, upsertRun, getProgress,
-  getQueueRow, updateQueueRetry, moveQueueItem } from "./db";
+  getQueueRow, updateQueueRetry, moveQueueItem, insertResource, getResource } from "./db";
 import { schedulerStub } from "./scheduler";
 import { dailyFreeNeurons } from "./env";
 
@@ -59,6 +59,29 @@ async function handleApi(req: Request, env: Env, path: string, ctx?: ExecutionCo
     return r ? json(r) : fail("run 不存在", 404);
   }
 
+  /** PDF 资源上传：前端提取每页文本后存 D1，生成阶段以此替代搜索爬取 */
+  if (path === "/api/agent/resources" && method === "POST") {
+    if (!authorized(req, env)) return fail("未授权：请在设置中填写管理密钥", 401);
+    const b = await req.json().catch(() => ({})) as {
+      title?: string; file_name?: string; pages?: { page?: number; text?: string }[]
+    };
+    const title = String(b.title ?? "").trim();
+    if (title.length < 2) return fail("资源标题至少 2 字");
+    const raw = Array.isArray(b.pages) ? b.pages : [];
+    if (!raw.length || raw.length > 800) return fail("PDF 页数需在 1~800 之间");
+    const pages = raw.map((p, i) => ({
+      page: Math.max(1, Math.floor(Number(p?.page) || i + 1)),
+      text: String(p?.text ?? "").slice(0, 20000)
+    })).filter(p => p.text.trim().length > 0);
+    if (!pages.length) return fail("未提取到可生成的文字（扫描版 PDF 需先 OCR）");
+    const id = `res-${crypto.randomUUID()}`;
+    await insertResource(env, {
+      id, title, file_name: String(b.file_name ?? "").slice(0, 200) || null,
+      page_count: raw.length, pages_json: JSON.stringify(pages), created_at: Date.now()
+    });
+    return json({ ok: true, id, page_count: pages.length, chars: pages.reduce((n, p) => n + p.text.length, 0) }, 201);
+  }
+
   /** 队列项改模型重试：模型退役/生成失败后原地重跑，不必重新提交主题 */
   const retryMatch = path.match(/^\/api\/agent\/topics\/([^/]+)\/retry$/);
   if (retryMatch && method === "POST") {
@@ -104,17 +127,25 @@ async function handleApi(req: Request, env: Env, path: string, ctx?: ExecutionCo
     if (!MODES.includes(mode)) return fail("模板必须 4 选 1：xhs / zhihu / wechat / github");
     const depth: Depth = body.depth === "fast" ? "fast" : "deep";
     const priority: Priority = body.priority === "now" ? "now" : "night";
+    const sourceType: "search" | "resource" = body.source_type === "resource" ? "resource" : "search";
+    const resourceId = sourceType === "resource" ? String(body.resource_id ?? "") : null;
+    if (sourceType === "resource" && !resourceId) return fail("PDF 资源模式必须上传资源并带 resource_id");
+    if (resourceId && !(await getResource(env, resourceId))) return fail("PDF 资源不存在或已过期，请重新上传");
     const slug = toSlug(title);
     const dup = await env.DB.prepare("SELECT id FROM topic_queue WHERE slug=? UNION ALL SELECT slug FROM topics WHERE slug=? LIMIT 1").bind(slug, slug).first();
     if (dup) return fail(`主题 ${slug} 已在队列或已上线，请换一个名称`, 409);
 
-    const est = estimateNeurons(CATALOG, modelId, depth, mode, TPL);
+    const estBase = estimateNeurons(CATALOG, modelId, depth, mode, TPL);
+    // PDF 模式逐章调用 AI，预算相应上调，避免低估导致当日额度提前暂停
+    const est = sourceType === "resource" ? Math.ceil(estBase * 1.8) : estBase;
     const row = {
       id: `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       slug, title, model_id: modelId, mode, depth, priority,
       cover_ai_image: body.cover_ai_image ? 1 : 0,
       status: "queued" as const, est_neurons: est, used_neurons: 0,
-      run_id: null, attempts: 0, error: null, created_at: Date.now()
+      run_id: null, attempts: 0, error: null,
+      source_type: sourceType, resource_id: resourceId,
+      created_at: Date.now()
     };
     await insertQueue(env, row);
     const busy = await schedulerStub(env).isRunning();

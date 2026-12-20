@@ -14,16 +14,17 @@ export async function nextQueued(env: Env): Promise<QueueRow | null> {
   return (r.results ?? [])[0] ?? null;
 }
 
-export async function insertQueue(env: Env, row: Omit<QueueRow, "updated_at" | "sort_order">): Promise<void> {
+export async function insertQueue(env: Env, row: Omit<QueueRow, "updated_at" | "sort_order" | "source_type" | "resource_id"> & Partial<Pick<QueueRow, "source_type" | "resource_id">>): Promise<void> {
   const bounds = await env.DB.prepare("SELECT MIN(sort_order) AS lo, MAX(sort_order) AS hi FROM topic_queue").first<{ lo: number | null; hi: number | null }>();
   const lo = bounds?.lo ?? 0, hi = bounds?.hi ?? 0;
   // now 任务始终排到最前，night 追加到末尾；用唯一值避免多条 now 同为 0 导致移动无效
   const sortOrder = row.priority === "now" ? lo - 1 : hi + 1;
   await env.DB.prepare(`INSERT INTO topic_queue
-    (id,slug,title,model_id,mode,depth,priority,cover_ai_image,status,est_neurons,used_neurons,run_id,attempts,error,sort_order,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    (id,slug,title,model_id,mode,depth,priority,cover_ai_image,status,est_neurons,used_neurons,run_id,attempts,error,source_type,resource_id,sort_order,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(row.id, row.slug, row.title, row.model_id, row.mode, row.depth, row.priority, row.cover_ai_image,
-      row.status, row.est_neurons, row.used_neurons, row.run_id, row.attempts, row.error, sortOrder, row.created_at, row.created_at).run();
+      row.status, row.est_neurons, row.used_neurons, row.run_id, row.attempts, row.error,
+      row.source_type ?? "search", row.resource_id ?? null, sortOrder, row.created_at, row.created_at).run();
 }
 
 /** 手动重排：与相邻任务交换 sort_order（now 任务提交时置顶，之后可自由调整） */
@@ -140,6 +141,24 @@ export async function getProgress(env: Env, limit = 20): Promise<ProgressRow[]> 
 export async function clearProgress(env: Env, run_id: string): Promise<void> {
   await (progressChains.get(run_id) ?? Promise.resolve());
   await env.DB.prepare("DELETE FROM run_progress WHERE run_id=?").bind(run_id).run();
+}
+
+export interface ResourceRow {
+  id: string;
+  title: string;
+  file_name: string | null;
+  page_count: number;
+  pages_json: string;
+  created_at: number;
+}
+
+export async function insertResource(env: Env, row: ResourceRow): Promise<void> {
+  await env.DB.prepare(`INSERT INTO resources (id,title,file_name,page_count,pages_json,created_at) VALUES (?,?,?,?,?,?)`)
+    .bind(row.id, row.title, row.file_name, row.page_count, row.pages_json, row.created_at).run();
+}
+
+export async function getResource(env: Env, id: string): Promise<ResourceRow | null> {
+  return await env.DB.prepare("SELECT * FROM resources WHERE id=?").bind(id).first<ResourceRow>() ?? null;
 }
 
 export async function publishTopic(env: Env, row: { slug: string; title: string; mode: Mode; model_id: string; chapters: number }): Promise<void> {

@@ -61,7 +61,7 @@ class StorageSqlMock {
 
 async function makeEnv({ mockAI = "1", mockGithub = "1", aiMode = "json" } = {}) {
   const db = new DatabaseSync(":memory:");
-  for (const f of ["0001_init.sql", "0003_progress.sql", "0004_repair_retired.sql", "0005_sort_order.sql"]) {
+  for (const f of ["0001_init.sql", "0003_progress.sql", "0004_repair_retired.sql", "0005_sort_order.sql", "0006_resources.sql"]) {
     db.exec(await readFile(P("migrations", f), "utf8"));
   }
   const doDb = new DatabaseSync(":memory:");
@@ -265,6 +265,22 @@ async function run() {
   ok(rr.status === 200, "队列上移接口");
   const q5 = e5.db.prepare("SELECT id FROM topic_queue ORDER BY sort_order ASC").all();
   ok(q5[1].id === mids[2] && q5[2].id === mids[1], "队列顺序按 sort_order 调整");
+
+  const e6 = await makeEnv({ mockAI: "1", mockGithub: "1" });
+  const ur = await J(await W.default.fetch(req("/api/agent/resources", { method: "POST", body: JSON.stringify({
+    title: "测试用书", file_name: "book.pdf",
+    pages: [{ page: 1, text: "第一页讲知识结构" }, { page: 2, text: "第二页讲可视化方法" }]
+  }) }), e6.env));
+  ok(ur.status === 201 && ur.body.page_count === 2, "PDF 资源上传与逐页存储");
+  const tr = await J(await W.default.fetch(req("/api/agent/topics", { method: "POST", body: JSON.stringify({
+    title: "PDF 资源主题", model_id: catalog.default, mode: "github",
+    source_type: "resource", resource_id: ur.body.id, priority: "night"
+  }) }), e6.env));
+  ok(tr.status === 201 && tr.body.source_type === "resource", "资源模式主题入队");
+  await W.default.scheduled(null, e6.env);
+  await settle();
+  const q6 = e6.db.prepare("SELECT status,source_type FROM topic_queue WHERE id=?").get(tr.body.id);
+  ok(q6?.status === "published" && q6.source_type === "resource", "资源模式任务完成并保留来源标记");
 
   console.log(`端到端通过 ${passed} 项断言；Cron 链式生成 ${creates()} 个 Workflow 实例，上线 ${published.length} 个主题。`);
 }

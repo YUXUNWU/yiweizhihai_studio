@@ -5,7 +5,7 @@ import modelsCatalog from "../shared/models.json";
 import templatesCatalog from "../shared/templates.json";
 import type { ModelCatalog, TemplateCatalog } from "../shared/types";
 import type { ResearchResult } from "./research";
-import { research } from "./research";
+import { research, researchResource } from "./research";
 import { generateTopic, AiCallError } from "./generate";
 import type { Generated, GenerateProgress } from "./generate";
 import { validateTopic } from "../shared/schema";
@@ -40,7 +40,12 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
       await upsertProgress(this.env, { run_id: p.run_id, stage, detail, neurons, line: line ?? detail });
     };
 
+    const isResource = p.source_type === "resource" && !!p.resource_id;
     const study = await step.do("research", { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" } }, async () => {
+      if (isResource) {
+        await mark("research", "读取用户上传的 PDF 资源（替代搜索爬取）");
+        return await researchResource(this.env, p.resource_id!);
+      }
       await mark("research", "搜索 + 公开抓取 + 可选 Browser Run 回退");
       return await research(this.env, p.title);
     }) as ResearchResult;
@@ -51,7 +56,8 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
       try {
         return await generateTopic(this.env, {
           title: p.title, model_id: p.model_id, mode: p.mode,
-          depth: p.depth ?? "deep", priority: p.priority, slug: p.slug, cover_ai_image: p.cover_ai_image
+          depth: p.depth ?? "deep", priority: p.priority, slug: p.slug, cover_ai_image: p.cover_ai_image,
+          source_type: p.source_type, resource_id: p.resource_id
         }, CATALOG, TPL, study, (g: GenerateProgress) => {
           waitUntil(mark("generate", g.detail, g.neurons, g.detail));
         });

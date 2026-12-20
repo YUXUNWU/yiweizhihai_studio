@@ -1,0 +1,351 @@
+{
+  "slug": "redis",
+  "title": "redis技术学习",
+  "mode": "wechat",
+  "model_id": "@cf/openai/gpt-oss-120b",
+  "depth": "deep",
+  "summary": "redis技术学习 的可视化学习页：以微信公众号模式组织 8 个章节，使用点按、拖动、状态迁移、逐帧播放与分步演示等交互，把抽象概念变成可操作、可讲解、可录制的知识画面；每章附来源与讲稿锚点。 研究通道：offline-fallback。",
+  "tags": [
+    "redis技术学习",
+    "微信公众号",
+    "可视化学习",
+    "知识视频"
+  ],
+  "chapters": [
+    {
+      "id": "ch-01",
+      "title": "redis技术学习 · 导读",
+      "component": "narrative-block",
+      "props": {
+        "paragraphs": [
+          "redis技术学习 的故事从一个具体的痛点开始。",
+          "顺着时间线看，方案一步步演进。",
+          "最后回到我们该如何使用它。"
+        ],
+        "events": [
+          {
+            "at": "01",
+            "label": "起因"
+          },
+          {
+            "at": "02",
+            "label": "演进"
+          },
+          {
+            "at": "03",
+            "label": "现状"
+          }
+        ],
+        "analogy": "把它读成一条有起承转合的线，比背定义容易。"
+      },
+      "script": "第 1 章讲redis技术学习 · 导读。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://kafka.apache.org/documentation/#design",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-02",
+      "title": "redis技术学习 · 概念",
+      "component": "timeline",
+      "props": {
+        "events": [
+          {
+            "at": "t0",
+            "label": "起点",
+            "desc": "redis技术学习 的起点"
+          },
+          {
+            "at": "t1",
+            "label": "展开",
+            "desc": "关键过程展开"
+          },
+          {
+            "at": "t2",
+            "label": "结果",
+            "desc": "得到结果"
+          },
+          {
+            "at": "t3",
+            "label": "复盘",
+            "desc": "回顾与延伸"
+          }
+        ]
+      },
+      "script": "第 2 章讲redis技术学习 · 概念。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-03",
+      "title": "redis技术学习 · 结构",
+      "component": "topology",
+      "props": {
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "节点 A"
+          },
+          {
+            "id": "n2",
+            "label": "节点 B"
+          },
+          {
+            "id": "n3",
+            "label": "节点 C"
+          },
+          {
+            "id": "n4",
+            "label": "节点 D"
+          },
+          {
+            "id": "n5",
+            "label": "节点 E"
+          },
+          {
+            "id": "n6",
+            "label": "节点 F"
+          }
+        ],
+        "edges": [
+          {
+            "from": "n1",
+            "to": "n2"
+          },
+          {
+            "from": "n2",
+            "to": "n3"
+          }
+        ],
+        "params": [
+          {
+            "key": "scale",
+            "label": "规模",
+            "min": 1,
+            "max": 12,
+            "value": 6
+          }
+        ],
+        "analogy": "拓扑图展示 redis技术学习 各部件如何分工与冗余。"
+      },
+      "script": "第 3 章讲redis技术学习 · 结构。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-04",
+      "title": "redis技术学习 · 机制",
+      "component": "state-machine",
+      "props": {
+        "states": [
+          {
+            "id": "s0",
+            "label": "就绪"
+          },
+          {
+            "id": "s1",
+            "label": "处理中"
+          },
+          {
+            "id": "s2",
+            "label": "异常"
+          },
+          {
+            "id": "s3",
+            "label": "恢复"
+          }
+        ],
+        "transitions": [
+          {
+            "from": "s0",
+            "to": "s1",
+            "event": "开始"
+          },
+          {
+            "from": "s1",
+            "to": "s2",
+            "event": "出错"
+          },
+          {
+            "from": "s2",
+            "to": "s3",
+            "event": "重试"
+          },
+          {
+            "from": "s3",
+            "to": "s0",
+            "event": "完成"
+          }
+        ],
+        "analogy": "状态迁移像交通灯：一次只处在一个灯色，事件触发切换。"
+      },
+      "script": "第 4 章讲redis技术学习 · 机制。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-05",
+      "title": "redis技术学习 · 参数",
+      "component": "step-demo",
+      "props": {
+        "steps": [
+          {
+            "label": "准备",
+            "text": "为 redis技术学习 准备环境"
+          },
+          {
+            "label": "执行",
+            "text": "执行关键操作"
+          },
+          {
+            "label": "验证",
+            "text": "检查结果"
+          },
+          {
+            "label": "收尾",
+            "text": "清理与总结"
+          }
+        ],
+        "code": "// redis技术学习 分步演示\nstep(1);\nstep(2);\nstep(3);"
+      },
+      "script": "第 5 章讲redis技术学习 · 参数。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-06",
+      "title": "redis技术学习 · 流程",
+      "component": "timeline",
+      "props": {
+        "events": [
+          {
+            "at": "t0",
+            "label": "起点",
+            "desc": "redis技术学习 的起点"
+          },
+          {
+            "at": "t1",
+            "label": "展开",
+            "desc": "关键过程展开"
+          },
+          {
+            "at": "t2",
+            "label": "结果",
+            "desc": "得到结果"
+          },
+          {
+            "at": "t3",
+            "label": "复盘",
+            "desc": "回顾与延伸"
+          }
+        ]
+      },
+      "script": "第 6 章讲redis技术学习 · 流程。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-07",
+      "title": "redis技术学习 · 对比",
+      "component": "topology",
+      "props": {
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "节点 A"
+          },
+          {
+            "id": "n2",
+            "label": "节点 B"
+          },
+          {
+            "id": "n3",
+            "label": "节点 C"
+          },
+          {
+            "id": "n4",
+            "label": "节点 D"
+          },
+          {
+            "id": "n5",
+            "label": "节点 E"
+          },
+          {
+            "id": "n6",
+            "label": "节点 F"
+          }
+        ],
+        "edges": [
+          {
+            "from": "n1",
+            "to": "n2"
+          },
+          {
+            "from": "n2",
+            "to": "n3"
+          }
+        ],
+        "params": [
+          {
+            "key": "scale",
+            "label": "规模",
+            "min": 1,
+            "max": 12,
+            "value": 6
+          }
+        ],
+        "analogy": "拓扑图展示 redis技术学习 各部件如何分工与冗余。"
+      },
+      "script": "第 7 章讲redis技术学习 · 对比。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://en.wikipedia.org/"
+      ]
+    },
+    {
+      "id": "ch-08",
+      "title": "redis技术学习 · 演示",
+      "component": "narrative-block",
+      "props": {
+        "paragraphs": [
+          "redis技术学习 的故事从一个具体的痛点开始。",
+          "顺着时间线看，方案一步步演进。",
+          "最后回到我们该如何使用它。"
+        ],
+        "events": [
+          {
+            "at": "01",
+            "label": "起因"
+          },
+          {
+            "at": "02",
+            "label": "演进"
+          },
+          {
+            "at": "03",
+            "label": "现状"
+          }
+        ],
+        "analogy": "把它读成一条有起承转合的线，比背定义容易。"
+      },
+      "script": "第 8 章讲redis技术学习 · 演示。点开图形里的节点与按钮，边操作边说明redis技术学习在这一步的关键结论；这一章的讲稿锚点用于录制时按章打点，成片会自动带上章节时间戳。",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?search=redis%E6%8A%80%E6%9C%AF%E5%AD%A6%E4%B9%A0",
+        "https://en.wikipedia.org/"
+      ]
+    }
+  ],
+  "generated_at": 1797750694426,
+  "generated_by": "mock:@cf/zai-org/glm-4.7-flash"
+}

@@ -24,11 +24,61 @@ export function extractText(resp: unknown): string {
   return "";
 }
 
+/** 清理 AI 常见 JSON 小毛病：字符串内裸换行/控制符、尾逗号 */
+function repairJsonLite(s: string): string {
+  let out = "", inStr = false, esc = false;
+  for (const ch of s) {
+    const code = ch.charCodeAt(0);
+    if (inStr) {
+      if (esc) { out += ch; esc = false; }
+      else if (ch === "\\") { out += ch; esc = true; }
+      else if (ch === '"') { out += ch; inStr = false; }
+      else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else if (code < 0x20) out += `\\u${code.toString(16).padStart(4, "0")}`;
+      else out += ch;
+    } else {
+      if (ch === '"') { inStr = true; out += ch; }
+      else out += ch;
+    }
+  }
+  return out.replace(/,\s*([}\]])/g, "$1");
+}
+
+function parseJsonLoose(s: string): unknown | undefined {
+  try { return JSON.parse(s); } catch { /* fallback repair */ }
+  try { return JSON.parse(repairJsonLite(s)); } catch { return undefined; }
+}
+
 export function extractJson(text: string): unknown {
   const cleaned = text.replace(/```(?:json)?/gi, "").trim();
-  const start = cleaned.indexOf("{"), end = cleaned.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new AiCallError("BAD_JSON", "AI 未返回 JSON");
-  return JSON.parse(cleaned.slice(start, end + 1));
+  const whole = parseJsonLoose(cleaned);
+  if (whole !== undefined) return whole;
+  // 从每个 `{` 起按括号配对提取完整对象，忽略前后的解释文字与其它花括号
+  for (let start = cleaned.indexOf("{"); start >= 0; start = cleaned.indexOf("{", start + 1)) {
+    let depth = 0, inStr = false, esc = false;
+    for (let i = start; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          const parsed = parseJsonLoose(cleaned.slice(start, i + 1));
+          if (parsed !== undefined) return parsed;
+          break;
+        }
+      }
+    }
+  }
+  throw new AiCallError("BAD_JSON", "AI 未返回 JSON");
 }
 
 /** 按模型神经元单价 + 字符数近似 token 估算实际用量（官方无运行时余额查询 API） */
@@ -38,11 +88,17 @@ export function measureNeurons(catalog: ModelCatalog, modelId: string, prompt: s
   return Math.ceil((inTok / 1e6) * m.neurons_in_per_m + (outTok / 1e6) * m.neurons_out_per_m);
 }
 
-export async function callAI(env: Env, modelId: string, prompt: string, maxTokens = 3000): Promise<{ text: string }> {
+function extractFinishReason(resp: unknown): string | undefined {
+  const r = resp as any;
+  const v = r?.choices?.[0]?.finish_reason ?? r?.result?.choices?.[0]?.finish_reason ?? r?.finish_reason;
+  return typeof v === "string" ? v : undefined;
+}
+
+export async function callAI(env: Env, modelId: string, prompt: string, maxTokens = 3000, timeoutMs = 90000): Promise<{ text: string; finishReason?: string }> {
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new AiCallError("AI_TIMEOUT", "Workers AI 调用超时（90 秒）")), 90000);
+      timer = setTimeout(() => reject(new AiCallError("AI_TIMEOUT", `Workers AI 调用超时（${Math.round(timeoutMs / 1000)} 秒）`)), timeoutMs);
     });
     const resp = await Promise.race([
       env.AI.run(modelId, { prompt, max_tokens: maxTokens, temperature: 0.35 }, { gateway: { id: "default" } }),
@@ -50,11 +106,11 @@ export async function callAI(env: Env, modelId: string, prompt: string, maxToken
     ]);
     if (timer) clearTimeout(timer);
     const text = extractText(resp);
+    const finishReason = extractFinishReason(resp);
     if (!text) {
-      const reason = (resp as any)?.choices?.[0]?.finish_reason ?? (resp as any)?.finish_reason;
-      throw new AiCallError("EMPTY", reason ? `AI 返回空文本（finish_reason=${reason}）` : "AI 返回空文本");
+      throw new AiCallError("EMPTY", finishReason ? `AI 返回空文本（finish_reason=${finishReason}）` : "AI 返回空文本");
     }
-    return { text };
+    return { text, finishReason };
   } catch (e) {
     if (e instanceof AiCallError) throw e;
     const err = e as { status?: number; code?: string | number; message?: string };
@@ -131,11 +187,16 @@ ${componentRules()}
 必须覆盖本组每一页的要点，不能编造页面之外的事实；props 要用这些要点做可视化；sources 必须逐页列出下面的 pdf:// 地址。
 页面原文（页码即来源）：
 ${sourceText}`;
-  // gpt-oss 等推理模型会先消耗推理 token；预算过低时正文可能为空，需预留充足额度
-  const r = await callAI(env, payload.model_id, prompt, 4000);
+  // gpt-oss 等推理模型会先消耗推理 token；预算过低时正文可能为空或被截断成非法 JSON
+  const r = await callAI(env, payload.model_id, prompt, 8000, 180000);
   const neurons = measureNeurons(catalog, payload.model_id, prompt, r.text);
   let chapter: any;
-  try { chapter = extractJson(r.text); } catch { throw new AiCallError("BAD_JSON", `PDF 第 ${i + 1} 章返回非 JSON`); }
+  try {
+    chapter = extractJson(r.text);
+  } catch {
+    const tail = r.finishReason ? `，finish_reason=${r.finishReason}` : "";
+    throw new AiCallError("BAD_JSON", `PDF 第 ${i + 1} 章返回非 JSON（长度 ${r.text.length}${tail}）`);
+  }
   chapter.id = id; chapter.title = title; chapter.component = component;
   chapter.sources = group.map(it => it.url);
   return {
@@ -169,10 +230,11 @@ export async function finalizeResourceTopic(
   const repairPrompt = `下面是根据 PDF 生成的章节 JSON，但未通过质检。请只输出修正后的完整 JSON 对象，保持每章 sources 的 pdf:// 地址不变，覆盖全部页面：
 ${JSON.stringify(topic)}
 质检错误：${v.errors.slice(0, 20).join("；")}`;
-  const fixedText = (await callAI(env, modelId, repairPrompt, 4000)).text;
+  const fixedResp = await callAI(env, modelId, repairPrompt, 8000, 180000);
+  const fixedText = fixedResp.text;
   neurons += measureNeurons(catalog, modelId, repairPrompt, fixedText);
   let fixed: TopicDSL;
-  try { fixed = extractJson(fixedText) as TopicDSL; } catch { throw new AiCallError("BAD_JSON", "PDF 修订返回非 JSON"); }
+  try { fixed = extractJson(fixedText) as TopicDSL; } catch { throw new AiCallError("BAD_JSON", `PDF 修订返回非 JSON（长度 ${fixedText.length}${fixedResp.finishReason ? `，finish_reason=${fixedResp.finishReason}` : ""}）`); }
   fixed.slug = payload.slug; fixed.title = payload.title; fixed.mode = mode; fixed.model_id = modelId; fixed.depth = payload.depth ?? "deep";
   v = validateTopic(fixed, catalog, tpl);
   if (v.ok) return { topic: fixed, neurons, source: "ai-then-revised", errors: [] };

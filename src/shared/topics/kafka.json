@@ -1,0 +1,230 @@
+{
+  "slug": "kafka",
+  "title": "Kafka 技术学习",
+  "mode": "github",
+  "model_id": "@cf/openai/gpt-oss-120b",
+  "depth": "deep",
+  "summary": "从 Topic、Partition、Broker、Producer、Consumer 到副本 ISR、Leader 切换、消费者组 Rebalance 与三种消息语义，用可点、可拖、可播的可视化组件把 Apache Kafka 的核心机制讲清楚；每个章节都带讲稿锚点，便于边操作边录制成知识视频。",
+  "tags": ["Kafka", "消息队列", "分布式系统", "流处理", "后端架构"],
+  "generated_by": "@cf/openai/gpt-oss-120b",
+  "chapters": [
+    {
+      "id": "intro",
+      "title": "导读 · 这份知识页怎么读",
+      "component": "readme-block",
+      "props": {
+        "kicker": "KAFKA 101",
+        "bullets": [
+          "Kafka 是分布式、分区化、多副本的提交日志服务，核心抽象是 Topic 与 Partition",
+          "本页 11 章按「概念 → 存储 → 副本 → 消息流 → 语义 → API → FAQ → 参考」递进",
+          "所有图形都是内联 SVG 组件：点节点、拖参数、触发状态迁移、逐帧播放、切换对比列",
+          "每章末尾有讲稿锚点与来源链接；录制时可按章「打点」自动生成章节时间戳"
+        ],
+        "code": "// 最快建立直觉的一条命令\nbin/kafka-topics.sh --create --topic demo --partitions 3 --replication-factor 3 --bootstrap-server localhost:9092",
+        "analogy": "把 Kafka 想成一条永不停笔的账本：只追加、不涂改，读者各自记住自己读到第几行。"
+      },
+      "script": "先说明这份页不是文档翻译，而是一套可以边点边讲的可视化演示。点目录可以跳章，点组件里的节点、滑块、按钮都会改变画面，录制时这些操作本身就是讲解素材。建议顺序：先建立 Topic 与 Partition 的直觉，再看副本与 ISR，最后理解消息语义与 Rebalance。",
+      "sources": ["https://kafka.apache.org/documentation/", "https://kafka.apache.org/quickstart"]
+    },
+    {
+      "id": "concepts",
+      "title": "核心概念图谱：六个名词撑起整个 Kafka",
+      "component": "concept-graph",
+      "props": {
+        "nodes": [
+          { "id": "broker", "label": "Broker", "desc": "一个 Kafka 服务进程，负责存消息、处理读写请求；多个 Broker 组成集群。" },
+          { "id": "topic", "label": "Topic", "desc": "消息的逻辑分类，生产者按 Topic 写入，消费者按 Topic 订阅。" },
+          { "id": "partition", "label": "Partition", "desc": "Topic 的物理分片，每个分区是一个有序、只追加的提交日志；分区内有序，跨分区不保证全局有序。" },
+          { "id": "producer", "label": "Producer", "desc": "把消息发到指定 Topic 的某个分区，可按 key 哈希或轮询选择分区。" },
+          { "id": "consumer", "label": "Consumer", "desc": "从分区拉取消息，靠 offset 记录消费进度；同组消费者分摊分区。" },
+          { "id": "offset", "label": "Offset", "desc": "分区内每条消息的单调递增序号，是消费进度的唯一坐标。" }
+        ],
+        "edges": [
+          { "from": "producer", "to": "topic", "label": "写入" },
+          { "from": "topic", "to": "partition", "label": "切分" },
+          { "from": "partition", "to": "broker", "label": "存储" },
+          { "from": "partition", "to": "consumer", "label": "拉取" },
+          { "from": "consumer", "to": "offset", "label": "提交" }
+        ],
+        "analogy": "Topic 是书名，Partition 是书的若干册，Offset 是册里的页码，Broker 是书架。"
+      },
+      "script": "点每个节点展开释义，重点讲清两级关系：Topic 是逻辑分类，Partition 才是真正的物理日志。特别强调顺序性的边界——分区内严格有序，跨分区不保证全局有序，这一点决定了后面按 key 分区的设计。",
+      "sources": ["https://kafka.apache.org/documentation/#intro_topics", "https://kafka.apache.org/documentation/#design"]
+    },
+    {
+      "id": "topology",
+      "title": "分区与副本拓扑：数据到底放在哪",
+      "component": "topology",
+      "props": {
+        "nodes": [
+          { "id": "p0l", "label": "P0 Leader", "group": "p0", "desc": "分区 0 的 Leader，处理所有读写" },
+          { "id": "p0f1", "label": "P0 Follower", "group": "p0", "desc": "Broker2 上的副本，从 Leader 拉取同步" },
+          { "id": "p0f2", "label": "P0 Follower", "group": "p0", "desc": "Broker3 上的副本" },
+          { "id": "p1l", "label": "P1 Leader", "group": "p1", "desc": "分区 1 的 Leader" },
+          { "id": "p1f1", "label": "P1 Follower", "group": "p1", "desc": "分区 1 副本" },
+          { "id": "p2l", "label": "P2 Leader", "group": "p2", "desc": "分区 2 的 Leader" },
+          { "id": "p2f1", "label": "P2 Follower", "group": "p2", "desc": "分区 2 副本" },
+          { "id": "p2f2", "label": "P2 Follower", "group": "p2", "desc": "分区 2 副本" }
+        ],
+        "edges": [
+          { "from": "p0l", "to": "p0f1", "label": "replicate" },
+          { "from": "p0l", "to": "p0f2", "label": "replicate" },
+          { "from": "p1l", "to": "p1f1", "label": "replicate" },
+          { "from": "p2l", "to": "p2f1", "label": "replicate" }
+        ],
+        "params": [
+          { "key": "partitions", "label": "分区数", "min": 1, "max": 12, "value": 3, "unit": "" },
+          { "key": "replicas", "label": "副本因子", "min": 1, "max": 5, "value": 3, "unit": "" }
+        ],
+        "analogy": "Leader 是正在值班的主账本，Follower 是同步抄写的副本账本；值班的换人，账本内容不丢。"
+      },
+      "script": "点节点查看每个副本的 Leader/Follower 角色；拖动分区数与副本因子观察拓扑如何重绘。要讲清两件事：一是 Leader 分散在不同 Broker 上以均衡读写压力；二是副本因子不能超过 Broker 数。",
+      "sources": ["https://kafka.apache.org/documentation/#replication", "https://kafka.apache.org/documentation/#intro_distribution"]
+    },
+    {
+      "id": "parallelism",
+      "title": "参数面板：分区数如何决定消费者并行度",
+      "component": "parameter-panel",
+      "props": {
+        "params": [
+          { "key": "partitions", "label": "分区数", "min": 1, "max": 12, "value": 3, "unit": "" },
+          { "key": "consumers", "label": "同组消费者数", "min": 1, "max": 12, "value": 3, "unit": "" },
+          { "key": "throughput", "label": "相对吞吐", "min": 1, "max": 12, "value": 3, "unit": "x" }
+        ],
+        "analogy": "分区是收银台，消费者是收银员：一个收银台同一时刻只站一个收银员，多出来的收银员空闲待命。"
+      },
+      "script": "拖动三个滑块，让联动柱形图实时重绘。核心结论：同一消费者组内，一个分区只能被一个消费者消费，因此有效并行度上限等于分区数；消费者数超过分区数就会有空闲实例。再引出分区数是 Topic 创建时的重要容量决策，后期扩容会改变 key 到分区的映射。",
+      "sources": ["https://kafka.apache.org/documentation/#intro_consumers", "https://kafka.apache.org/documentation/#consumerconfigs"]
+    },
+    {
+      "id": "isr",
+      "title": "状态机：副本 ISR 与 Leader 切换",
+      "component": "state-machine",
+      "props": {
+        "states": [
+          { "id": "in_sync", "label": "ISR 内", "desc": "副本与 Leader 保持同步，具备被选为新 Leader 的资格" },
+          { "id": "lagging", "label": "落后中", "desc": "拉取速度跟不上，超过 replica.lag.time.max.ms 被踢出 ISR" },
+          { "id": "offline", "label": "离线", "desc": "Broker 宕机或网络分区" },
+          { "id": "leader", "label": "新 Leader", "desc": "Controller 从 ISR 中选出新 Leader 并广播元数据" }
+        ],
+        "transitions": [
+          { "from": "in_sync", "to": "lagging", "event": "同步滞后", "desc": "超出 lag 阈值" },
+          { "from": "lagging", "to": "in_sync", "event": "追上进度", "desc": "重新进入 ISR" },
+          { "from": "in_sync", "to": "offline", "event": "Broker 宕机", "desc": "副本不可用" },
+          { "from": "offline", "to": "leader", "event": "Controller 选举", "desc": "优先从 ISR 选出" }
+        ],
+        "analogy": "ISR 像值班候选名单：只有名单上的人能在主值班缺席时顶上，避免把数据交给落后的副本。"
+      },
+      "script": "依次触发「同步滞后」「追上进度」「Broker 宕机」「Controller 选举」，看状态迁移动画与当前状态文字。讲清 ISR（In-Sync Replicas）的意义：它界定了哪些副本有资格成为新 Leader，也决定了 acks=all 时写入成功的判定边界。",
+      "sources": ["https://kafka.apache.org/documentation/#replication", "https://kafka.apache.org/documentation/#design_replicatedlog"]
+    },
+    {
+      "id": "lifecycle",
+      "title": "时间线：一条消息从生产到消费",
+      "component": "timeline",
+      "props": {
+        "events": [
+          { "at": "t0", "label": "序列化", "desc": "Producer 把 key/value 按配置的 serializer 转成字节" },
+          { "at": "t1", "label": "选择分区", "desc": "有 key 则 hash(key) % 分区数，否则按 sticky/轮询策略" },
+          { "at": "t2", "label": "批次攒批", "desc": "按 batch.size 与 linger.ms 攒批，压缩后发往分区 Leader" },
+          { "at": "t3", "label": "追加日志", "desc": "Leader 追加到提交日志并分配 offset，Follower 拉取同步" },
+          { "at": "t4", "label": "确认 ack", "desc": "按 acks=0/1/all 决定何时向 Producer 返回成功" },
+          { "at": "t5", "label": "拉取消费", "desc": "Consumer 按 offset 拉取，处理后提交 offset" },
+          { "at": "t6", "label": "过期清理", "desc": "按 retention.ms / retention.bytes 或 compact 策略清理" }
+        ]
+      },
+      "script": "点播放按钮逐帧推进，每一帧对应一个讲稿锚点。重点讲两个常被忽略的环节：攒批与压缩是 Kafka 高吞吐的关键；以及消息写入后并不会因为被消费就删除，清理由保留策略决定，所以同一份数据可以被多个消费者组反复读。",
+      "sources": ["https://kafka.apache.org/documentation/#design", "https://kafka.apache.org/documentation/#producerconfigs"]
+    },
+    {
+      "id": "semantics",
+      "title": "对比矩阵：三种消息交付语义",
+      "component": "compare-matrix",
+      "props": {
+        "columns": ["at-most-once", "at-least-once", "exactly-once"],
+        "rows": [
+          { "label": "可能结果", "cells": ["不丢但可能漏", "不漏但可能重复", "既不漏也不重复"] },
+          { "label": "典型配置", "cells": ["acks=0，先提交 offset 再处理", "acks=all，处理完再提交 offset", "事务 + 幂等 Producer + read_committed"] },
+          { "label": "代价", "cells": ["最低延迟，容许丢失", "需要业务侧幂等去重", "额外事务协调与少量延迟"] },
+          { "label": "适用场景", "cells": ["指标采样、可丢日志", "绝大多数业务消息", "转账、计费、精确聚合"] }
+        ],
+        "analogy": "像寄快递：最多一次是寄出不等回执，至少一次是没回执就重寄（可能收两份），恰好一次是双方共用一个签收台账。"
+      },
+      "script": "切换三列看高亮变化，并点单元格展开释义。要传达的核心判断：Kafka 默认给的是 at-least-once，工程上更常见的做法不是硬上事务，而是在业务侧用唯一键做幂等；exactly-once 依赖幂等 Producer、事务与 read_committed 消费隔离级别三者一起配。",
+      "sources": ["https://kafka.apache.org/documentation/#semantics", "https://kafka.apache.org/documentation/#transaction_design"]
+    },
+    {
+      "id": "producer-api",
+      "title": "分步演示：生产者 API 与关键参数",
+      "component": "step-demo",
+      "props": {
+        "steps": [
+          { "label": "配置", "text": "指定 bootstrap.servers、key/value serializer 与可靠性参数。" },
+          { "label": "构造记录", "text": "ProducerRecord 带 topic、可选 key、value 与 headers；key 决定分区归属。" },
+          { "label": "异步发送", "text": "send() 返回 Future，回调里处理成功或异常，不要在回调里做重业务。" },
+          { "label": "确认方式", "text": "acks=all 且 min.insync.replicas≥2 是常用的可靠组合。" },
+          { "label": "关闭", "text": "close() 会冲刷缓冲区，忘记关闭会丢掉在途批次。" }
+        ],
+        "code": "Properties p = new Properties();\np.put(\"bootstrap.servers\", \"localhost:9092\");\np.put(\"key.serializer\", StringSerializer.class);\np.put(\"value.serializer\", StringSerializer.class);\np.put(\"acks\", \"all\");\np.put(\"enable.idempotence\", true);\nProducer<String,String> producer = new KafkaProducer<>(p);\nproducer.send(new ProducerRecord<>(\"demo\", \"user-42\", \"order-created\"),\n  (meta, err) -> { if (err != null) log(err); });\nproducer.close();"
+      },
+      "script": "点「下一步」或「自动播放」，代码行会随步骤高亮。讲三个坑：key 决定分区也就决定了该 key 的顺序；enable.idempotence 与 acks=all 配合才能在重试时不产生重复；close() 负责冲刷在途批次，进程直接退出会丢消息。",
+      "sources": ["https://kafka.apache.org/documentation/#producerapi", "https://kafka.apache.org/documentation/#producerconfigs"]
+    },
+    {
+      "id": "rebalance",
+      "title": "分步演示：消费者组与 Rebalance",
+      "component": "step-demo",
+      "props": {
+        "steps": [
+          { "label": "加入组", "text": "同 group.id 的实例向 GroupCoordinator 注册，触发首次 Rebalance。" },
+          { "label": "选 Leader", "text": "组内选出一个成员负责按分配策略计算分区归属方案。" },
+          { "label": "下发方案", "text": "Coordinator 把分配结果同步给所有成员，进入稳定消费。" },
+          { "label": "触发再平衡", "text": "成员增删、崩溃、订阅 Topic 分区数变化，或 max.poll 超时都会触发。" },
+          { "label": "STW 与恢复", "text": "Eager 协议下全组暂停消费并重新分配；协作式 sticky 可只迁移必要分区。" },
+          { "label": "进度续接", "text": "从已提交 offset 恢复；若处理完未提交，会重复消费一段。" }
+        ],
+        "code": "props.put(\"group.id\", \"order-service\");\nprops.put(\"enable.auto.commit\", false);\nprops.put(\"partition.assignment.strategy\",\n  CooperativeStickyAssignor.class.getName());\nwhile (true) {\n  ConsumerRecords<String,String> rs = c.poll(Duration.ofMillis(500));\n  for (ConsumerRecord<String,String> r : rs) handle(r);\n  c.commitSync();\n}"
+      },
+      "script": "逐步高亮代码行，重点解释两处：为什么关掉自动提交而用 commitSync，以及 CooperativeStickyAssignor 如何把「全组停摆」缩小成「局部迁移」。再点出 Rebalance 最常见的诱因其实是业务处理超时而不是扩容。",
+      "sources": ["https://kafka.apache.org/documentation/#intro_consumers", "https://kafka.apache.org/documentation/#consumerconfigs"]
+    },
+    {
+      "id": "faq",
+      "title": "FAQ · 常见问题",
+      "component": "readme-block",
+      "props": {
+        "kicker": "FAQ",
+        "bullets": [
+          "Q：Kafka 能保证全局有序吗？A：只能保证分区内有序，需要全局有序就用单分区或按业务 key 归拢。",
+          "Q：消息被消费后会删除吗？A：不会，按 retention 时间/大小或日志压缩清理，因此支持多消费者组重放。",
+          "Q：分区数越多越好吗？A：不是，更多分区带来更多文件句柄、更多元数据与更长的 Leader 选举时间。",
+          "Q：为什么消费者比分区多却没提速？A：同组一个分区只分配给一个消费者，多余实例空闲。",
+          "Q：offset 存在哪？A：现代版本存在内部 Topic __consumer_offsets，由 Coordinator 管理。",
+          "Q：ZooKeeper 还是 KRaft？A：新版本推荐 KRaft 模式，元数据由 Controller  quorum 自管理。"
+        ],
+        "code": "// 查看消费组滞后情况\nbin/kafka-consumer-groups.sh --describe --group order-service --bootstrap-server localhost:9092",
+        "analogy": "FAQ 就是值班手册里被问了六遍的那六条，先背下来能省掉一半线上排查。"
+      },
+      "script": "逐条念 FAQ 并配合前面组件的画面回指：讲全局有序时回到概念图谱，讲分区数时回到参数面板，讲消费滞后时打开这条命令。这一段适合做视频的收尾速记。",
+      "sources": ["https://kafka.apache.org/documentation/#faq", "https://kafka.apache.org/documentation/#consumerconfigs"]
+    },
+    {
+      "id": "refs",
+      "title": "参考 · 延伸阅读",
+      "component": "readme-block",
+      "props": {
+        "kicker": "REFERENCES",
+        "bullets": [
+          "Apache Kafka 官方文档（设计、配置、API、语义）",
+          "Kafka Quickstart：本地起一个三分区三副本的 Topic",
+          "Kafka Improvement Proposals：KRaft、协作式再平衡等设计原始讨论",
+          "《Kafka: The Definitive Guide》与官方设计文档 #design 章节",
+          "本页所有图形为构建期生成的内联 SVG，交互由前端增强，无第三方图片依赖"
+        ],
+        "code": "# 官方设计文档入口\nhttps://kafka.apache.org/documentation/#design"
+      },
+      "script": "最后把来源清单完整展示一遍，说明本页每张图、每条结论都能回到官方出处；同时提醒录制时右下角摄像头浮层与整个操作画面会被一起录进「此标签页」，成片保存本地目录，不上传云端。",
+      "sources": ["https://kafka.apache.org/documentation/", "https://kafka.apache.org/documentation/#design", "https://cwiki.apache.org/confluence/display/KAFKA/Kafka+Improvement+Proposals"]
+    }
+  ]
+}

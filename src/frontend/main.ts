@@ -1,0 +1,293 @@
+import { initRecorder } from "./recorder";
+
+type Mode = "xhs" | "zhihu" | "wechat" | "github";
+const KEY = "studio-key";
+const app = document.getElementById("app")!;
+
+function key(): string { return localStorage.getItem(KEY) ?? ""; }
+function api(path: string, opts: RequestInit = {}): Promise<Response> {
+  return fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "X-Studio-Key": key(), ...(opts.headers ?? {}) }
+  });
+}
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const MODE_LABEL: Record<string, string> = { xhs: "小红书模式", zhihu: "知乎模式", wechat: "微信公众号模式", github: "GitHub 模式" };
+
+async function getJson<T>(u: string): Promise<T | null> {
+  try { const r = await fetch(u); return r.ok ? await r.json() as T : null; } catch { return null; }
+}
+
+/* ---------------- 首页 ---------------- */
+async function renderHome() {
+  const [index, dbTopics, status] = await Promise.all([
+    getJson<{ topics: { slug: string; title: string; mode: Mode; model_id: string; chapters: number }[] }>("/topics.json"),
+    getJson<{ topics: { slug: string; title: string; mode: Mode; model_id: string; chapters: number }[] }>("/api/topics"),
+    key() ? getJson<any>("/api/agent/status") : Promise.resolve(null)
+  ]);
+  const map = new Map<string, { slug: string; title: string; mode: Mode; model_id: string; chapters: number }>();
+  for (const t of index?.topics ?? []) map.set(t.slug, t);
+  for (const t of dbTopics?.topics ?? []) map.set(t.slug, { ...map.get(t.slug), ...t });
+  const topics = [...map.values()];
+  const free = status?.free ?? 10000, remaining = Math.max(0, free - (status?.estimated ?? 0));
+
+  app.innerHTML = `
+  <div class="hero"><div class="kicker">KNOWLEDGE AS A WEBSITE</div>
+    <h1>知识即网站，网站即视频脚本</h1>
+    <p>输入一个主题 → 夜里 AI 自动搜索、研究、写成可视化知识页并 commit 部署 → 白天打开网站，边点边讲、录下整个屏幕与右下角摄像头 → 成片直接存到你自己的电脑。</p>
+  </div>
+  <div class="stat-row">
+    <div class="stat"><b>${topics.length}</b><span>已上线知识主题</span></div>
+    <div class="stat"><b>${remaining.toLocaleString()}</b><span>今日剩余 Neurons（UTC 日切）</span></div>
+    <div class="stat"><b>${status?.queue?.filter((q: any) => q.status === "queued" || q.status === "quota_paused").length ?? "—"}</b><span>队列待办</span></div>
+    <div class="stat"><b>4</b><span>知识模板范式</span></div>
+  </div>
+  <div class="section-title"><h2>主题库</h2><span>构建期静态生成 · 点开即可操作演示与录制</span></div>
+  <div class="grid">${topics.length ? topics.map(t => `
+    <a class="card" href="/t/${esc(t.slug)}/">
+      <span class="pill">${esc(MODE_LABEL[t.mode] ?? t.mode)}</span>
+      <h3>${esc(t.title)}</h3>
+      <p>${t.chapters} 个可交互章节 · SVG 可视化 · 讲稿锚点</p>
+      <div class="meta">${esc(t.model_id)} · /t/${esc(t.slug)}/</div>
+    </a>`).join("") : `<div class="empty">还没有主题。去「投喂主题」提交第一个，夜间产线会自动生成部署。</div>`}</div>
+  <div class="section-title"><h2>产线怎么跑</h2><span>全 Cloudflare 免费层</span></div>
+  <div class="grid">
+    <div class="card"><h3>① 投喂</h3><p>必填主题 + Free 白名单模型 + 4 选 1 模板，可一次投一批进 D1 持久队列。</p></div>
+    <div class="card"><h3>② 夜里自动造</h3><p>Cron 唤醒调度器，按额度账本一个个跑 Workflow：搜索 → 研究 → 生成 → 质检 → commit。</p></div>
+    <div class="card"><h3>③ 自动部署</h3><p>GitHub commit 触发 Workers Builds 重新构建静态页；额度用完暂停，次日夜里继续。</p></div>
+    <div class="card"><h3>④ 录制变现</h3><p>打开主题页边操作边讲解，录整个标签页 + 摄像头，MP4 与章节时间戳直接落本地目录。</p></div>
+  </div>`;
+}
+
+/* ---------------- 投喂台 ---------------- */
+let selectedMode: Mode = "github";
+
+async function renderAgent() {
+  const models = await getJson<any>("/api/models");
+  const tpl = await getJson<any>("/api/templates");
+  const modelsList = models?.models ?? [];
+  const modes = tpl?.modes ?? [];
+
+  app.innerHTML = `
+  <div class="hero" style="padding:26px 30px"><div class="kicker">AGENT CONSOLE</div><h1 style="font-size:26px">投喂一个知识主题</h1>
+    <p>三项必填：主题、AI 大模型（CF 免费范畴）、模板（4 选 1）。夜间按额度顺序自动生成部署；也可指定立即生成。</p></div>
+  ${key() ? "" : `<div class="notice" style="margin-top:18px">还没设置管理密钥：点右上角「⚙ 设置」填入，否则提交会被拒绝（唯一用户保护）。</div>`}
+  <div class="form-wrap">
+    <div class="panel">
+      <h2>新建生成任务</h2><p class="hint">一次可提交多个主题，队列按提交顺序串行生成</p>
+      <div class="field"><label>知识主题 <span class="sub">必填</span></label>
+        <input type="text" id="f-title" placeholder="例如：Raft 共识算法 / Redis 持久化 / 从零理解 Transformer"></div>
+      <div class="field"><label>AI 大模型 <span class="sub">必填 · CF 免费范畴内均可选</span></label>
+        <select id="f-model">${modelsList.map((m: any) => `<option value="${esc(m.id)}" ${m.id === models?.first_topic_model ? "selected" : ""}>${esc(m.label)} · ${esc(m.tier)} · ${esc(m.recommended)}</option>`).join("")}</select>
+        <div class="hint" id="model-hint" style="margin-top:6px">选择后显示预计 Neurons 消耗</div></div>
+      <div class="field"><label>知识模板 <span class="sub">必填 · 4 选 1</span></label>
+        <div class="mode-cards">${modes.map((m: any) => `<button type="button" class="mode-card ${m.id === selectedMode ? "active" : ""}" data-mode="${esc(m.id)}"><b>${esc(m.label)}</b><span>${esc(m.tagline)}</span><span>${esc(m.platforms.join(" / "))}</span></button>`).join("")}</div></div>
+      <div class="field"><label>生成档位与时机</label>
+        <div class="checks">
+          <label><select id="f-depth"><option value="deep">深档（章节更多）</option><option value="fast">快档</option></select></label>
+          <label><select id="f-priority"><option value="night">夜间队列</option><option value="now">立即生成</option></select></label>
+          <label><input type="checkbox" id="f-cover"> 小红书封面卡用 AI 生图（默认关，省额度）</label>
+        </div></div>
+      <div class="err" id="f-err"></div>
+      <button type="button" class="btn primary" id="f-submit">提交到队列</button>
+      <button type="button" class="btn" id="f-night" style="margin-left:8px">手动触发夜间批次</button>
+    </div>
+    <div>
+      <div class="panel"><h2>今日额度</h2><p class="hint">1 万 Neurons/天，00:00 UTC 重置（北京 08:00）</p>
+        <div class="quota-bar"><i id="q-bar" style="width:0%"></i></div>
+        <div id="q-text" style="font-size:12px;color:var(--muted)">读取中…</div></div>
+      <div class="panel" style="margin-top:16px"><h2>队列</h2><p class="hint">额度用完暂停，次日夜里自动继续</p>
+        <div class="queue-list" id="q-list"></div></div>
+    </div></div>`;
+
+  const titleEl = document.getElementById("f-title") as HTMLInputElement;
+  const modelEl = document.getElementById("f-model") as unknown as HTMLSelectElement;
+  const depthEl = document.getElementById("f-depth") as unknown as HTMLSelectElement;
+  const errEl = document.getElementById("f-err")!;
+
+  (app.querySelectorAll("[data-mode]") as unknown as HTMLButtonElement[]).forEach(b => b.onclick = () => {
+    selectedMode = b.dataset.mode as Mode;
+    app.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("active", (x as HTMLElement).dataset.mode === selectedMode));
+    updateBudget();
+  });
+  const updateBudget = async () => {
+    const m = modelsList.find((x: any) => x.id === modelEl.value);
+    const est = await getJson<{ est: number }>(`/api/agent/estimate?model=${encodeURIComponent(modelEl.value)}&depth=${depthEl.value}&mode=${selectedMode}`);
+    document.getElementById("model-hint")!.textContent =
+      `${m?.label ?? ""} · ${m?.strength ?? ""}${est?.est ? ` · 预计 ${est.est} Neurons` : " · 预算由调度器按模型/档位/模板联动计算"}`;
+  };
+  modelEl.onchange = updateBudget; depthEl.onchange = updateBudget;
+  await updateBudget();
+
+  document.getElementById("f-submit")!.onclick = async () => {
+    errEl.textContent = "";
+    const title = titleEl.value.trim();
+    if (title.length < 2) { errEl.textContent = "必须输入知识主题"; return; }
+    const r = await api("/api/agent/topics", { method: "POST", body: JSON.stringify({
+      title, model_id: modelEl.value, mode: selectedMode, depth: depthEl.value,
+      priority: (document.getElementById("f-priority") as unknown as HTMLSelectElement).value,
+      cover_ai_image: (document.getElementById("f-cover") as HTMLInputElement).checked
+    }) });
+    const d = await r.json() as any;
+    if (!r.ok) { errEl.textContent = d.error ?? "提交失败"; return; }
+    titleEl.value = "";
+    errEl.style.color = "var(--good)";
+    errEl.textContent = `已入队：${d.title}（${d.slug}，预计 ${d.est_neurons} Neurons）`;
+    setTimeout(() => { errEl.textContent = ""; errEl.style.color = "var(--bad)"; }, 5000);
+    await refreshQueue();
+  };
+  document.getElementById("f-night")!.onclick = async () => {
+    const r = await api("/api/agent/night", { method: "POST" });
+    errEl.textContent = `夜间批次：${JSON.stringify(await r.json())}`;
+    await refreshQueue();
+  };
+  const refreshQueue = async () => {
+    if (!key()) { document.getElementById("q-text")!.textContent = "设置密钥后可见额度与队列"; return; }
+    const s = await getJson<any>("/api/agent/queue");
+    if (!s) { document.getElementById("q-text")!.textContent = "读取失败（密钥是否有效？）"; return; }
+    const pct = Math.min(100, Math.round((s.estimated / s.free) * 100));
+    (document.getElementById("q-bar") as HTMLElement).style.width = `${pct}%`;
+    document.getElementById("q-text")!.textContent = `${s.day} · 已排产 ${s.estimated} / ${s.free} Neurons · 剩余 ${s.remaining}${s.quota_paused ? " · 已暂停等明日" : ""}`;
+    document.getElementById("q-list")!.innerHTML = s.queue.length ? s.queue.map((q: any) => `
+      <div class="queue-item"><div class="row"><b>${esc(q.title)}</b><span class="st ${esc(q.status)}">${esc(q.status)}</span></div>
+        <div style="color:var(--muted);font-size:11px">${esc(MODE_LABEL[q.mode] ?? q.mode)} · ${esc(q.model_id)} · 预算 ${q.est_neurons} · ${esc(q.priority)}</div>
+        ${q.error ? `<div style="color:var(--bad);font-size:11px">${esc(q.error)}</div>` : ""}</div>`).join("")
+      : `<div class="empty" style="padding:16px">队列为空</div>`;
+  };
+  await refreshQueue();
+}
+
+/* ---------------- 组件交互增强 ---------------- */
+function hydrateComponents() {
+  const find = (sel: string, root: any = document) => root.querySelector(sel) as HTMLElement | null;
+  const all = (sel: string, root: any = document) => [...root.querySelectorAll(sel)] as HTMLElement[];
+
+  document.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-node-id],[data-view-toggle],[data-col-switch],[data-fire],[data-state-back],[data-timeline-play],[data-event],[data-step],[data-step-prev],[data-step-next],[data-step-play],[data-cover-flip],[data-points-toggle],[data-args-toggle],[data-counter-toggle],[data-footnote-toggle],[data-code-toggle],[data-mark],[data-reset-params]");
+    if (!el) return;
+    const sec = el.closest(".chapter") ?? document;
+
+    if (el.dataset.nodeId) {
+      all(".node-detail", sec).forEach(d => d.hidden = true);
+      const d = find(`[data-detail-for="${CSS.escape(el.dataset.nodeId)}"]`, sec);
+      if (d) d.hidden = false;
+      all("[data-node-id]", sec).forEach(n => n.classList.remove("active"));
+      el.classList.add("active");
+    }
+    if (el.dataset.viewToggle != null) {
+      const svg = find(".viz", sec), list = find("[data-view-list]", sec);
+      if (svg && list) {
+        const toList = list.hidden;
+        list.hidden = !toList;
+        svg.hidden = toList;
+        el.textContent = toList ? "返回拓扑图" : "切换视图";
+      }
+    }
+    if (el.dataset.colSwitch != null) {
+      const k = el.dataset.colSwitch;
+      all(`[data-col="${CSS.escape(k)}"]`, sec).forEach(c => c.classList.add("active"));
+      all(`[data-col]:not([data-col="${CSS.escape(k)}"])`, sec).forEach(c => c.classList.remove("active"));
+      all("[data-col-switch]", sec).forEach(b => b.classList.toggle("primary", b.dataset.colSwitch === k));
+    }
+    if (el.dataset.fire != null) {
+      const to = el.dataset.to ?? "";
+      all(".viz-state", sec).forEach(s => s.classList.toggle("active", s.dataset.state === to));
+      const n = find("[data-state-now]", sec);
+      const state = find(`.viz-state[data-state="${CSS.escape(to)}"] text`, sec);
+      if (n) n.textContent = `当前状态：${state?.textContent ?? to}`;
+    }
+    if (el.dataset.stateBack != null) {
+      all(".viz-state", sec).forEach(s => s.classList.remove("active"));
+      const n = find("[data-state-now]", sec); if (n) n.textContent = "当前状态：回退到初始";
+    }
+    if (el.dataset.timelinePlay != null) {
+      const dots = all(".viz-event", sec);
+      let i = 0;
+      const tick = () => {
+        dots.forEach((d, j) => d.classList.toggle("active", j === i));
+        all(".event-detail", sec).forEach((p, j) => p.hidden = j !== i);
+        i++; if (i < dots.length) window.setTimeout(tick, 900);
+      };
+      tick();
+    }
+    if (el.dataset.event != null) {
+      const i = el.dataset.event;
+      all(".viz-event", sec).forEach(d => d.classList.toggle("active", d.dataset.event === i));
+      all(".event-detail", sec).forEach((p, j) => p.hidden = String(j) !== i);
+    }
+    const gotoStep = (i: number) => {
+      const dots = all(".step-dot", sec);
+      i = Math.max(0, Math.min(dots.length - 1, i));
+      dots.forEach((d, j) => d.classList.toggle("active", j === i));
+      all(".step-panel", sec).forEach((p, j) => p.hidden = j !== i);
+      all(".code-line", sec).forEach((l, j) => l.classList.toggle("active", j === i));
+      (sec as HTMLElement & { dataset: DOMStringMap }).dataset.step = String(i);
+    };
+    if (el.dataset.step != null) gotoStep(Number(el.dataset.step));
+    if (el.dataset.stepPrev != null) gotoStep(Number((sec as HTMLElement).dataset.step ?? 0) - 1);
+    if (el.dataset.stepNext != null) gotoStep(Number((sec as HTMLElement).dataset.step ?? 0) + 1);
+    if (el.dataset.stepPlay != null) {
+      const dots = all(".step-dot", sec); let i = 0;
+      const tick = () => { gotoStep(i); i++; if (i < dots.length) window.setTimeout(tick, 1200); };
+      tick();
+    }
+    if (el.dataset.coverFlip != null) find(".cover", sec)?.classList.toggle("flipped");
+    if (el.dataset.pointsToggle != null) { const u = find(".cover-body ul", sec); if (u) u.hidden = !u.hidden; }
+    if (el.dataset.argsToggle != null) { const a = find("[data-args]", sec); if (a) a.hidden = !a.hidden; }
+    if (el.dataset.counterToggle != null) { const c = find("[data-counter]", sec); if (c) c.hidden = !c.hidden; }
+    if (el.dataset.footnoteToggle != null) { const f = find("[data-footnote]", sec); if (f) f.hidden = !f.hidden; }
+    if (el.dataset.codeToggle != null) { const c = find("[data-code-box]", sec); if (c) c.hidden = !c.hidden; }
+    if (el.dataset.resetParams != null) all("[data-param]", sec).forEach(i => { (i as HTMLInputElement).value = (i as HTMLInputElement).defaultValue; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    if (el.dataset.mark) {
+      const ch = el.closest(".chapter") as HTMLElement | null;
+      const title = ch?.querySelector("h2")?.textContent ?? el.dataset.mark;
+      document.dispatchEvent(new CustomEvent("studio:mark", { detail: { at: 0, chapterId: el.dataset.mark, title } }));
+      el.textContent = "✓ 已打点"; window.setTimeout(() => el.textContent = "打点", 1200);
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.dataset.param == null) return;
+    const sec = el.closest(".chapter") ?? document;
+    const out = sec.querySelector(`[data-param-out="${el.dataset.param}"]`);
+    if (out) out.textContent = el.value + (el.dataset.unit ?? "");
+    const bar = sec.querySelector(`[data-param-bar="${el.dataset.param}"]`) as HTMLElement | null;
+    if (bar) bar.style.height = `${Math.max(8, (Number(el.value) / Math.max(Number(el.max), 1)) * 100)}%`;
+    // topology 的拖参数实时重绘：按值调整节点数量呈现
+    const boxes = [...sec.querySelectorAll<SVGGElement>(".viz-box")];
+    if (boxes.length) boxes.forEach((b, i) => b.style.opacity = i < Number(el.value) ? "1" : ".2");
+  });
+
+  // TOC 高亮
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".toc a")];
+  if (links.length && "IntersectionObserver" in window) {
+    const ob = new IntersectionObserver(es => {
+      for (const en of es) if (en.isIntersecting) {
+        links.forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${(en.target as HTMLElement).id}`));
+      }
+    }, { rootMargin: "-80px 0px -70% 0px" });
+    document.querySelectorAll(".chapter").forEach(c => ob.observe(c));
+  }
+}
+
+/* ---------------- 路由与设置 ---------------- */
+async function route() {
+  if (document.body.dataset.page === "topic") {
+    hydrateComponents();
+    initRecorder(document.body.dataset.slug ?? "topic");
+    return;
+  }
+  document.body.dataset.page = "shell";
+  if (location.pathname === "/agent" || location.pathname === "/agent/") await renderAgent();
+  else await renderHome();
+}
+
+document.getElementById("settings-btn")?.addEventListener("click", () => {
+  const v = window.prompt("管理密钥（Worker secret STUDIO_KEY，仅保存在本浏览器）", key());
+  if (v !== null) { localStorage.setItem(KEY, v.trim()); void route(); }
+});
+
+// 主题页是构建期生成的独立静态 HTML，站内导航走浏览器默认整页加载，
+// 才能拿到正确的 body[data-page] 与最新静态产物；TOC 的 # 锚点仍是页内跳转。
+void route();

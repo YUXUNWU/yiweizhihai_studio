@@ -1,0 +1,27 @@
+{
+  "name": "knowledge-studio-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "description": "知识即网站：夜间 Agent 产线自动研究/生成/Commit/部署知识主题页，PC 端录制讲解视频落本地目录，全 Cloudflare 免费层",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler d1 migrations apply studio-db --remote && wrangler deploy",
+    "test": "npm run build && node --test test/*.test.mjs && node scripts/check-config.mjs && node scripts/e2e.mjs",
+    "check": "tsc --noEmit",
+    "d1:create": "wrangler d1 create studio-db",
+    "d1:local": "wrangler d1 migrations apply studio-db --local",
+    "d1:remote": "wrangler d1 migrations apply studio-db --remote",
+    "queues:create": "wrangler queues create topic-batch",
+    "seed:gen": "node scripts/seed-gen.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.34.0"
+  },
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}

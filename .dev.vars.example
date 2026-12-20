@@ -1,0 +1,13 @@
+# 本地开发：复制为 .dev.vars（已被 .gitignore 忽略）
+# 完全离线跑通产线，零 Neurons、零 GitHub 写入
+MOCK_AI=1
+MOCK_GITHUB=1
+
+# 唯一用户的管理密钥；前端「设置」里填入后随请求带在 X-Studio-Key 头
+STUDIO_KEY=change-me-local-only
+
+# 真实生成时需要（fine-grained PAT，单仓库 Contents: read & write）
+GITHUB_TOKEN=
+GITHUB_OWNER=your-github-name
+GITHUB_REPO=knowledge-studio-cloudflare
+GITHUB_BRANCH=main

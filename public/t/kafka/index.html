@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kafka 技术学习 · 知识即网站</title>
+<meta name="description" content="从 Topic、Partition、Broker、Producer、Consumer 到副本 ISR、Leader 切换、消费者组 Rebalance 与三种消息语义，用可点、可拖、可播的可视化组件把 Apache Kafka 的核心机制讲清楚；每个章节都带讲稿锚点，便于边操作边录制成知识视频。">
+<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script></head>
+<body data-page="topic" data-mode="github" data-slug="kafka">
+<header class="topbar"><a class="brand" href="/">◈ 知识即网站</a>
+  <span class="mode-badge">README模式</span>
+  <nav><a href="/">主题库</a><a href="/agent">投喂主题</a></nav>
+  <button type="button" class="btn primary" id="rec-toggle">🎥 开始录制</button></header>
+<div class="topic-hero"><div class="hero-inner">
+  <div class="hero-kicker">KNOWLEDGE AS A WEBSITE · GITHUB</div>
+  <h1>Kafka 技术学习</h1><p class="summary">从 Topic、Partition、Broker、Producer、Consumer 到副本 ISR、Leader 切换、消费者组 Rebalance 与三种消息语义，用可点、可拖、可播的可视化组件把 Apache Kafka 的核心机制讲清楚；每个章节都带讲稿锚点，便于边操作边录制成知识视频。</p>
+  <div class="tags"><span>Kafka</span><span>消息队列</span><span>分布式系统</span><span>流处理</span><span>后端架构</span></div>
+  <div class="meta">11 章节 · @cf/openai/gpt-oss-120b · README · 构建期静态生成</div>
+</div></div>
+<div class="layout layout-github">
+  <aside class="toc"><div class="toc-title">目录 / 章节打点</div><a href="#ch-intro" data-toc="intro"><span>01</span>导读 · 这份知识页怎么读</a><a href="#ch-concepts" data-toc="concepts"><span>02</span>核心概念图谱：六个名词撑起整个 Kafka</a><a href="#ch-topology" data-toc="topology"><span>03</span>分区与副本拓扑：数据到底放在哪</a><a href="#ch-parallelism" data-toc="parallelism"><span>04</span>参数面板：分区数如何决定消费者并行度</a><a href="#ch-isr" data-toc="isr"><span>05</span>状态机：副本 ISR 与 Leader 切换</a><a href="#ch-lifecycle" data-toc="lifecycle"><span>06</span>时间线：一条消息从生产到消费</a><a href="#ch-semantics" data-toc="semantics"><span>07</span>对比矩阵：三种消息交付语义</a><a href="#ch-producer-api" data-toc="producer-api"><span>08</span>分步演示：生产者 API 与关键参数</a><a href="#ch-rebalance" data-toc="rebalance"><span>09</span>分步演示：消费者组与 Rebalance</a><a href="#ch-faq" data-toc="faq"><span>10</span>FAQ · 常见问题</a><a href="#ch-refs" data-toc="refs"><span>11</span>参考 · 延伸阅读</a>
+    <div class="toc-hint">点击章节或录制时按「打点」，成片自动带章节时间戳</div></aside>
+  <main class="chapters"><section class="chapter" id="ch-intro" data-chapter-id="intro" data-component="readme-block"
+      data-interactions="锚点跳转|代码折叠" data-script="先说明这份页不是文档翻译，而是一套可以边点边讲的可视化演示。点目录可以跳章，点组件里的节点、滑块、按钮都会改变画面，录制时这些操作本身就是讲解素材。建议顺序：先建立 Topic 与 Partition 的直觉，再看副本与 ISR，最后理解消息语义与 Rebalance。">
+    <div class="ch-head"><span class="ch-no">01</span>
+      <div><h2>导读 · 这份知识页怎么读</h2><span class="ch-tag">README 块 · 锚点跳转 / 代码折叠</span></div>
+      <button type="button" class="mini ghost" data-mark="intro" title="录制时打章节标记">打点</button></div>
+    <div class="comp readme" data-component="readme-block">
+    <div class="badges"><span class="badge">DOC</span><span class="badge">KAFKA 101</span><span class="badge">v1.0</span></div>
+    <ul class="readme-list"><li>Kafka 是分布式、分区化、多副本的提交日志服务，核心抽象是 Topic 与 Partition</li><li>本页 11 章按「概念 → 存储 → 副本 → 消息流 → 语义 → API → FAQ → 参考」递进</li><li>所有图形都是内联 SVG 组件：点节点、拖参数、触发状态迁移、逐帧播放、切换对比列</li><li>每章末尾有讲稿锚点与来源链接；录制时可按章「打点」自动生成章节时间戳</li></ul>
+    <button type="button" class="mini" data-code-toggle>代码折叠/展开</button>
+    <pre class="code" data-code-box><code>// 最快建立直觉的一条命令
+bin/kafka-topics.sh --create --topic demo --partitions 3 --replication-factor 3 --bootstrap-server localhost:9092</code></pre></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>先说明这份页不是文档翻译，而是一套可以边点边讲的可视化演示。点目录可以跳章，点组件里的节点、滑块、按钮都会改变画面，录制时这些操作本身就是讲解素材。建议顺序：先建立 Topic 与 Partition 的直觉，再看副本与 ISR，最后理解消息语义与 Rebalance。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/quickstart" target="_blank" rel="noopener noreferrer">kafka.apache.org/quickstart</a></div>
+  </section>
+<section class="chapter" id="ch-concepts" data-chapter-id="concepts" data-component="concept-graph"
+      data-interactions="点节点展开释义|按组高亮|缩放" data-script="点每个节点展开释义，重点讲清两级关系：Topic 是逻辑分类，Partition 才是真正的物理日志。特别强调顺序性的边界——分区内严格有序，跨分区不保证全局有序，这一点决定了后面按 key 分区的设计。">
+    <div class="ch-head"><span class="ch-no">02</span>
+      <div><h2>核心概念图谱：六个名词撑起整个 Kafka</h2><span class="ch-tag">概念图谱 · 点节点展开释义 / 按组高亮 / 缩放</span></div>
+      <button type="button" class="mini ghost" data-mark="concepts" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="concept-graph"><svg class="viz" viewBox="0 0 720 260" role="img" aria-label="知识可视化图"><line class="viz-edge" x1="360" y1="218.4" x2="436.5566456945444" y2="85.8"/><text class="viz-edge-label" x="398.2783228472722" y="146.1">写入</text><line class="viz-edge" x1="436.5566456945444" y1="85.8" x2="436.5566456945444" y2="174.2"/><text class="viz-edge-label" x="436.5566456945444" y="124">切分</text><line class="viz-edge" x1="436.5566456945444" y1="174.2" x2="360" y2="41.599999999999994"/><text class="viz-edge-label" x="398.2783228472722" y="101.89999999999999">存储</text><line class="viz-edge" x1="436.5566456945444" y1="174.2" x2="283.4433543054556" y2="174.20000000000005"/><text class="viz-edge-label" x="360" y="168.20000000000002">拉取</text><line class="viz-edge" x1="283.4433543054556" y1="174.20000000000005" x2="283.4433543054556" y2="85.79999999999998"/><text class="viz-edge-label" x="283.4433543054556" y="124">提交</text>
+    <g class="viz-node" data-node-id="broker" tabindex="0" role="button" aria-label="Broker">
+      <circle cx="360" cy="41.599999999999994" r="30"/>
+      <text x="360" y="45.599999999999994">Broker</text>
+    </g>
+    <g class="viz-node" data-node-id="topic" tabindex="0" role="button" aria-label="Topic">
+      <circle cx="436.5566456945444" cy="85.8" r="30"/>
+      <text x="436.5566456945444" y="89.8">Topic</text>
+    </g>
+    <g class="viz-node" data-node-id="partition" tabindex="0" role="button" aria-label="Partition">
+      <circle cx="436.5566456945444" cy="174.2" r="30"/>
+      <text x="436.5566456945444" y="178.2">Partit</text>
+    </g>
+    <g class="viz-node" data-node-id="producer" tabindex="0" role="button" aria-label="Producer">
+      <circle cx="360" cy="218.4" r="30"/>
+      <text x="360" y="222.4">Produc</text>
+    </g>
+    <g class="viz-node" data-node-id="consumer" tabindex="0" role="button" aria-label="Consumer">
+      <circle cx="283.4433543054556" cy="174.20000000000005" r="30"/>
+      <text x="283.4433543054556" y="178.20000000000005">Consum</text>
+    </g>
+    <g class="viz-node" data-node-id="offset" tabindex="0" role="button" aria-label="Offset">
+      <circle cx="283.4433543054556" cy="85.79999999999998" r="30"/>
+      <text x="283.4433543054556" y="89.79999999999998">Offset</text>
+    </g></svg>
+    <div class="comp-legend">点击节点展开释义 · 按组高亮</div><div class="node-detail" data-detail-for="broker" hidden><b>Broker</b><p>一个 Kafka 服务进程，负责存消息、处理读写请求；多个 Broker 组成集群。</p></div><div class="node-detail" data-detail-for="topic" hidden><b>Topic</b><p>消息的逻辑分类，生产者按 Topic 写入，消费者按 Topic 订阅。</p></div><div class="node-detail" data-detail-for="partition" hidden><b>Partition</b><p>Topic 的物理分片，每个分区是一个有序、只追加的提交日志；分区内有序，跨分区不保证全局有序。</p></div><div class="node-detail" data-detail-for="producer" hidden><b>Producer</b><p>把消息发到指定 Topic 的某个分区，可按 key 哈希或轮询选择分区。</p></div><div class="node-detail" data-detail-for="consumer" hidden><b>Consumer</b><p>从分区拉取消息，靠 offset 记录消费进度；同组消费者分摊分区。</p></div><div class="node-detail" data-detail-for="offset" hidden><b>Offset</b><p>分区内每条消息的单调递增序号，是消费进度的唯一坐标。</p></div><div class="analogy">💡 形象化：Topic 是书名，Partition 是书的若干册，Offset 是册里的页码，Broker 是书架。</div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>点每个节点展开释义，重点讲清两级关系：Topic 是逻辑分类，Partition 才是真正的物理日志。特别强调顺序性的边界——分区内严格有序，跨分区不保证全局有序，这一点决定了后面按 key 分区的设计。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#intro_topics" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#design" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-topology" data-chapter-id="topology" data-component="topology"
+      data-interactions="点节点查看状态|拖参数实时重绘|切换视图" data-script="点节点查看每个副本的 Leader/Follower 角色；拖动分区数与副本因子观察拓扑如何重绘。要讲清两件事：一是 Leader 分散在不同 Broker 上以均衡读写压力；二是副本因子不能超过 Broker 数。">
+    <div class="ch-head"><span class="ch-no">03</span>
+      <div><h2>分区与副本拓扑：数据到底放在哪</h2><span class="ch-tag">拓扑图 · 点节点查看状态 / 拖参数实时重绘 / 切换视图</span></div>
+      <button type="button" class="mini ghost" data-mark="topology" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="topology"><svg class="viz" viewBox="0 0 720 260" role="img" aria-label="知识可视化图"><line class="viz-edge flow" style="--i:0" x1="0" y1="30" x2="720" y2="30"/><line class="viz-edge flow" style="--i:1" x1="0" y1="39" x2="720" y2="39"/><line class="viz-edge flow" style="--i:2" x1="0" y1="48" x2="720" y2="48"/><line class="viz-edge flow" style="--i:3" x1="0" y1="57" x2="720" y2="57"/><g class="viz-box" data-node-id="p0l" tabindex="0" role="button" aria-label="P0 Leader">
+      <rect x="10" y="12" width="220" height="62.66666666666667" rx="8"/>
+      <text x="120" y="47.333333333333336">P0 Leader</text>
+    </g><g class="viz-box" data-node-id="p0f1" tabindex="0" role="button" aria-label="P0 Follower">
+      <rect x="250" y="12" width="220" height="62.66666666666667" rx="8"/>
+      <text x="360" y="47.333333333333336">P0 Followe</text>
+    </g><g class="viz-box" data-node-id="p0f2" tabindex="0" role="button" aria-label="P0 Follower">
+      <rect x="490" y="12" width="220" height="62.66666666666667" rx="8"/>
+      <text x="600" y="47.333333333333336">P0 Followe</text>
+    </g><g class="viz-box" data-node-id="p1l" tabindex="0" role="button" aria-label="P1 Leader">
+      <rect x="10" y="98.66666666666667" width="220" height="62.66666666666667" rx="8"/>
+      <text x="120" y="134">P1 Leader</text>
+    </g><g class="viz-box" data-node-id="p1f1" tabindex="0" role="button" aria-label="P1 Follower">
+      <rect x="250" y="98.66666666666667" width="220" height="62.66666666666667" rx="8"/>
+      <text x="360" y="134">P1 Followe</text>
+    </g><g class="viz-box" data-node-id="p2l" tabindex="0" role="button" aria-label="P2 Leader">
+      <rect x="490" y="98.66666666666667" width="220" height="62.66666666666667" rx="8"/>
+      <text x="600" y="134">P2 Leader</text>
+    </g><g class="viz-box" data-node-id="p2f1" tabindex="0" role="button" aria-label="P2 Follower">
+      <rect x="10" y="185.33333333333334" width="220" height="62.66666666666667" rx="8"/>
+      <text x="120" y="220.66666666666669">P2 Followe</text>
+    </g><g class="viz-box" data-node-id="p2f2" tabindex="0" role="button" aria-label="P2 Follower">
+      <rect x="250" y="185.33333333333334" width="220" height="62.66666666666667" rx="8"/>
+      <text x="360" y="220.66666666666669">P2 Followe</text>
+    </g></svg>
+    <div class="viz-list" data-view-list hidden><div class="viz-list-item" data-node-id="p0l" tabindex="0" role="button"><b>P0 Leader</b><span>分区 0 的 Leader，处理所有读写</span></div><div class="viz-list-item" data-node-id="p0f1" tabindex="0" role="button"><b>P0 Follower</b><span>Broker2 上的副本，从 Leader 拉取同步</span></div><div class="viz-list-item" data-node-id="p0f2" tabindex="0" role="button"><b>P0 Follower</b><span>Broker3 上的副本</span></div><div class="viz-list-item" data-node-id="p1l" tabindex="0" role="button"><b>P1 Leader</b><span>分区 1 的 Leader</span></div><div class="viz-list-item" data-node-id="p1f1" tabindex="0" role="button"><b>P1 Follower</b><span>分区 1 副本</span></div><div class="viz-list-item" data-node-id="p2l" tabindex="0" role="button"><b>P2 Leader</b><span>分区 2 的 Leader</span></div><div class="viz-list-item" data-node-id="p2f1" tabindex="0" role="button"><b>P2 Follower</b><span>分区 2 副本</span></div><div class="viz-list-item" data-node-id="p2f2" tabindex="0" role="button"><b>P2 Follower</b><span>分区 2 副本</span></div></div>
+    <div class="comp-actions"><button type="button" class="mini" data-view-toggle>切换视图</button></div>
+    <div class="comp-legend">点节点看状态 · 拖参数实时重绘 · 切换视图</div><div class="node-detail" data-detail-for="p0l" hidden><b>P0 Leader</b><p>分区 0 的 Leader，处理所有读写</p></div><div class="node-detail" data-detail-for="p0f1" hidden><b>P0 Follower</b><p>Broker2 上的副本，从 Leader 拉取同步</p></div><div class="node-detail" data-detail-for="p0f2" hidden><b>P0 Follower</b><p>Broker3 上的副本</p></div><div class="node-detail" data-detail-for="p1l" hidden><b>P1 Leader</b><p>分区 1 的 Leader</p></div><div class="node-detail" data-detail-for="p1f1" hidden><b>P1 Follower</b><p>分区 1 副本</p></div><div class="node-detail" data-detail-for="p2l" hidden><b>P2 Leader</b><p>分区 2 的 Leader</p></div><div class="node-detail" data-detail-for="p2f1" hidden><b>P2 Follower</b><p>分区 2 副本</p></div><div class="node-detail" data-detail-for="p2f2" hidden><b>P2 Follower</b><p>分区 2 副本</p></div><div class="param-panel" data-panel><div class="param-bars"><div class="param-bar" data-param-bar="0" style="height:25%"></div><div class="param-bar" data-param-bar="1" style="height:60%"></div></div><div class="param-inputs"><label class="param"><span>分区数</span>
+      <input type="range" data-param="0" min="1" max="12" value="3" data-unit="">
+      <output data-param-out="0">3</output></label><label class="param"><span>副本因子</span>
+      <input type="range" data-param="1" min="1" max="5" value="3" data-unit="">
+      <output data-param-out="1">3</output></label></div>
+    <button type="button" class="mini" data-reset-params>重置对比</button></div><div class="analogy">💡 形象化：Leader 是正在值班的主账本，Follower 是同步抄写的副本账本；值班的换人，账本内容不丢。</div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>点节点查看每个副本的 Leader/Follower 角色；拖动分区数与副本因子观察拓扑如何重绘。要讲清两件事：一是 Leader 分散在不同 Broker 上以均衡读写压力；二是副本因子不能超过 Broker 数。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#replication" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#intro_distribution" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-parallelism" data-chapter-id="parallelism" data-component="parameter-panel"
+      data-interactions="拖滑块|重置对比" data-script="拖动三个滑块，让联动柱形图实时重绘。核心结论：同一消费者组内，一个分区只能被一个消费者消费，因此有效并行度上限等于分区数；消费者数超过分区数就会有空闲实例。再引出分区数是 Topic 创建时的重要容量决策，后期扩容会改变 key 到分区的映射。">
+    <div class="ch-head"><span class="ch-no">04</span>
+      <div><h2>参数面板：分区数如何决定消费者并行度</h2><span class="ch-tag">参数面板 · 拖滑块 / 重置对比</span></div>
+      <button type="button" class="mini ghost" data-mark="parallelism" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="parameter-panel"><div class="param-panel" data-panel><div class="param-bars"><div class="param-bar" data-param-bar="0" style="height:25%"></div><div class="param-bar" data-param-bar="1" style="height:25%"></div><div class="param-bar" data-param-bar="2" style="height:25%"></div></div><div class="param-inputs"><label class="param"><span>分区数</span>
+      <input type="range" data-param="0" min="1" max="12" value="3" data-unit="">
+      <output data-param-out="0">3</output></label><label class="param"><span>同组消费者数</span>
+      <input type="range" data-param="1" min="1" max="12" value="3" data-unit="">
+      <output data-param-out="1">3</output></label><label class="param"><span>相对吞吐</span>
+      <input type="range" data-param="2" min="1" max="12" value="3" data-unit="x">
+      <output data-param-out="2">3x</output></label></div>
+    <button type="button" class="mini" data-reset-params>重置对比</button></div>
+    <div class="comp-legend">拖动滑块观察联动图形实时重绘</div><div class="analogy">💡 形象化：分区是收银台，消费者是收银员：一个收银台同一时刻只站一个收银员，多出来的收银员空闲待命。</div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>拖动三个滑块，让联动柱形图实时重绘。核心结论：同一消费者组内，一个分区只能被一个消费者消费，因此有效并行度上限等于分区数；消费者数超过分区数就会有空闲实例。再引出分区数是 Topic 创建时的重要容量决策，后期扩容会改变 key 到分区的映射。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#intro_consumers" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#consumerconfigs" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-isr" data-chapter-id="isr" data-component="state-machine"
+      data-interactions="触发事件动画|回退上一步" data-script="依次触发「同步滞后」「追上进度」「Broker 宕机」「Controller 选举」，看状态迁移动画与当前状态文字。讲清 ISR（In-Sync Replicas）的意义：它界定了哪些副本有资格成为新 Leader，也决定了 acks=all 时写入成功的判定边界。">
+    <div class="ch-head"><span class="ch-no">05</span>
+      <div><h2>状态机：副本 ISR 与 Leader 切换</h2><span class="ch-tag">状态机 · 触发事件动画 / 回退上一步</span></div>
+      <button type="button" class="mini ghost" data-mark="isr" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="state-machine"><svg class="viz" viewBox="0 0 720 260" role="img" aria-label="知识可视化图"><path class="viz-arc" d="M360,41.599999999999994 Q404.2,39.8 448.4,130"/>
+      <text class="viz-edge-label" x="404.2" y="61.8">同步滞后</text><path class="viz-arc" d="M448.4,130 Q404.2,33.8 360,41.599999999999994"/>
+      <text class="viz-edge-label" x="404.2" y="58.8">追上进度</text><path class="viz-arc" d="M360,41.599999999999994 Q360,72 360,218.4"/>
+      <text class="viz-edge-label" x="360" y="100">Broker 宕</text><path class="viz-arc" d="M360,218.4 Q315.8,110.19999999999999 271.6,130"/>
+      <text class="viz-edge-label" x="315.8" y="141.2">Controll</text><g class="viz-state" data-state="in_sync"><circle cx="360" cy="41.599999999999994" r="34"/><text x="360" y="45.599999999999994">ISR 内</text></g><g class="viz-state" data-state="lagging"><circle cx="448.4" cy="130" r="34"/><text x="448.4" y="134">落后中</text></g><g class="viz-state" data-state="offline"><circle cx="360" cy="218.4" r="34"/><text x="360" y="222.4">离线</text></g><g class="viz-state" data-state="leader"><circle cx="271.6" cy="130" r="34"/><text x="271.6" y="134">新 Lead</text></g></svg>
+    <div class="comp-actions"><button type="button" class="mini" data-fire="0" data-from="in_sync" data-to="lagging">同步滞后</button><button type="button" class="mini" data-fire="1" data-from="lagging" data-to="in_sync">追上进度</button><button type="button" class="mini" data-fire="2" data-from="in_sync" data-to="offline">Broker 宕机</button><button type="button" class="mini" data-fire="3" data-from="offline" data-to="leader">Controller 选举</button><button type="button" class="mini ghost" data-state-back>回退上一步</button></div>
+    <div class="state-now" data-state-now>当前状态：ISR 内</div><div class="analogy">💡 形象化：ISR 像值班候选名单：只有名单上的人能在主值班缺席时顶上，避免把数据交给落后的副本。</div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>依次触发「同步滞后」「追上进度」「Broker 宕机」「Controller 选举」，看状态迁移动画与当前状态文字。讲清 ISR（In-Sync Replicas）的意义：它界定了哪些副本有资格成为新 Leader，也决定了 acks=all 时写入成功的判定边界。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#replication" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#design_replicatedlog" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-lifecycle" data-chapter-id="lifecycle" data-component="timeline"
+      data-interactions="逐帧播放|点事件跳转" data-script="点播放按钮逐帧推进，每一帧对应一个讲稿锚点。重点讲两个常被忽略的环节：攒批与压缩是 Kafka 高吞吐的关键；以及消息写入后并不会因为被消费就删除，清理由保留策略决定，所以同一份数据可以被多个消费者组反复读。">
+    <div class="ch-head"><span class="ch-no">06</span>
+      <div><h2>时间线：一条消息从生产到消费</h2><span class="ch-tag">时间线 · 逐帧播放 / 点事件跳转</span></div>
+      <button type="button" class="mini ghost" data-mark="lifecycle" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="timeline"><svg class="viz" viewBox="0 0 720 260" role="img" aria-label="知识可视化图"><line class="viz-axis" x1="20" y1="130" x2="700" y2="130"/><g class="viz-event" data-event="0" tabindex="0" role="button">
+      <circle cx="30" cy="130" r="12"/>
+      <text x="30" y="165">序列化</text>
+      <text class="viz-time" x="30" y="105">t0</text></g><g class="viz-event" data-event="1" tabindex="0" role="button">
+      <circle cx="140" cy="130" r="12"/>
+      <text x="140" y="165">选择分区</text>
+      <text class="viz-time" x="140" y="105">t1</text></g><g class="viz-event" data-event="2" tabindex="0" role="button">
+      <circle cx="250" cy="130" r="12"/>
+      <text x="250" y="165">批次攒批</text>
+      <text class="viz-time" x="250" y="105">t2</text></g><g class="viz-event" data-event="3" tabindex="0" role="button">
+      <circle cx="360" cy="130" r="12"/>
+      <text x="360" y="165">追加日志</text>
+      <text class="viz-time" x="360" y="105">t3</text></g><g class="viz-event" data-event="4" tabindex="0" role="button">
+      <circle cx="470" cy="130" r="12"/>
+      <text x="470" y="165">确认 ack</text>
+      <text class="viz-time" x="470" y="105">t4</text></g><g class="viz-event" data-event="5" tabindex="0" role="button">
+      <circle cx="580" cy="130" r="12"/>
+      <text x="580" y="165">拉取消费</text>
+      <text class="viz-time" x="580" y="105">t5</text></g><g class="viz-event" data-event="6" tabindex="0" role="button">
+      <circle cx="690" cy="130" r="12"/>
+      <text x="690" y="165">过期清理</text>
+      <text class="viz-time" x="690" y="105">t6</text></g></svg>
+    <div class="comp-actions"><button type="button" class="mini" data-timeline-play>逐帧播放</button></div><div class="event-detail" data-event-detail="0" ><b>序列化</b><p>Producer 把 key/value 按配置的 serializer 转成字节</p></div><div class="event-detail" data-event-detail="1" hidden><b>选择分区</b><p>有 key 则 hash(key) % 分区数，否则按 sticky/轮询策略</p></div><div class="event-detail" data-event-detail="2" hidden><b>批次攒批</b><p>按 batch.size 与 linger.ms 攒批，压缩后发往分区 Leader</p></div><div class="event-detail" data-event-detail="3" hidden><b>追加日志</b><p>Leader 追加到提交日志并分配 offset，Follower 拉取同步</p></div><div class="event-detail" data-event-detail="4" hidden><b>确认 ack</b><p>按 acks=0/1/all 决定何时向 Producer 返回成功</p></div><div class="event-detail" data-event-detail="5" hidden><b>拉取消费</b><p>Consumer 按 offset 拉取，处理后提交 offset</p></div><div class="event-detail" data-event-detail="6" hidden><b>过期清理</b><p>按 retention.ms / retention.bytes 或 compact 策略清理</p></div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>点播放按钮逐帧推进，每一帧对应一个讲稿锚点。重点讲两个常被忽略的环节：攒批与压缩是 Kafka 高吞吐的关键；以及消息写入后并不会因为被消费就删除，清理由保留策略决定，所以同一份数据可以被多个消费者组反复读。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#design" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#producerconfigs" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-semantics" data-chapter-id="semantics" data-component="compare-matrix"
+      data-interactions="切换方案列|展开单元格释义" data-script="切换三列看高亮变化，并点单元格展开释义。要传达的核心判断：Kafka 默认给的是 at-least-once，工程上更常见的做法不是硬上事务，而是在业务侧用唯一键做幂等；exactly-once 依赖幂等 Producer、事务与 read_committed 消费隔离级别三者一起配。">
+    <div class="ch-head"><span class="ch-no">07</span>
+      <div><h2>对比矩阵：三种消息交付语义</h2><span class="ch-tag">对比矩阵 · 切换方案列 / 展开单元格释义</span></div>
+      <button type="button" class="mini ghost" data-mark="semantics" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="compare-matrix"><div class="comp-actions"><button type="button" class="mini primary" data-col-switch="0">at-most-once</button><button type="button" class="mini " data-col-switch="1">at-least-once</button><button type="button" class="mini " data-col-switch="2">exactly-once</button></div>
+    <table class="matrix"><thead><tr><th></th><th data-col="0" class="active">at-most-once</th><th data-col="1" class="">at-least-once</th><th data-col="2" class="">exactly-once</th></tr></thead><tbody><tr><th>可能结果</th><td data-col="0" class="active" tabindex="0">不丢但可能漏</td><td data-col="1" class="" tabindex="0">不漏但可能重复</td><td data-col="2" class="" tabindex="0">既不漏也不重复</td></tr><tr><th>典型配置</th><td data-col="0" class="active" tabindex="0">acks=0，先提交 offset 再处理</td><td data-col="1" class="" tabindex="0">acks=all，处理完再提交 offset</td><td data-col="2" class="" tabindex="0">事务 + 幂等 Producer + read_committed</td></tr><tr><th>代价</th><td data-col="0" class="active" tabindex="0">最低延迟，容许丢失</td><td data-col="1" class="" tabindex="0">需要业务侧幂等去重</td><td data-col="2" class="" tabindex="0">额外事务协调与少量延迟</td></tr><tr><th>适用场景</th><td data-col="0" class="active" tabindex="0">指标采样、可丢日志</td><td data-col="1" class="" tabindex="0">绝大多数业务消息</td><td data-col="2" class="" tabindex="0">转账、计费、精确聚合</td></tr></tbody></table>
+    <div class="comp-legend">切换方案列 · 点单元格展开释义</div><div class="analogy">💡 形象化：像寄快递：最多一次是寄出不等回执，至少一次是没回执就重寄（可能收两份），恰好一次是双方共用一个签收台账。</div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>切换三列看高亮变化，并点单元格展开释义。要传达的核心判断：Kafka 默认给的是 at-least-once，工程上更常见的做法不是硬上事务，而是在业务侧用唯一键做幂等；exactly-once 依赖幂等 Producer、事务与 read_committed 消费隔离级别三者一起配。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#semantics" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#transaction_design" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-producer-api" data-chapter-id="producer-api" data-component="step-demo"
+      data-interactions="上一步/下一步|自动播放|代码行高亮" data-script="点「下一步」或「自动播放」，代码行会随步骤高亮。讲三个坑：key 决定分区也就决定了该 key 的顺序；enable.idempotence 与 acks=all 配合才能在重试时不产生重复；close() 负责冲刷在途批次，进程直接退出会丢消息。">
+    <div class="ch-head"><span class="ch-no">08</span>
+      <div><h2>分步演示：生产者 API 与关键参数</h2><span class="ch-tag">分步演示器 · 上一步/下一步 / 自动播放 / 代码行高亮</span></div>
+      <button type="button" class="mini ghost" data-mark="producer-api" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="step-demo"><div class="step-bar"><button type="button" class="step-dot active" data-step="0">1. 配置</button><button type="button" class="step-dot " data-step="1">2. 构造记录</button><button type="button" class="step-dot " data-step="2">3. 异步发送</button><button type="button" class="step-dot " data-step="3">4. 确认方式</button><button type="button" class="step-dot " data-step="4">5. 关闭</button></div>
+    <pre class="code"><code><span class="code-line" data-code-line="0">Properties p = new Properties();</span>
+<span class="code-line" data-code-line="1">p.put(&quot;bootstrap.servers&quot;, &quot;localhost:9092&quot;);</span>
+<span class="code-line" data-code-line="2">p.put(&quot;key.serializer&quot;, StringSerializer.class);</span>
+<span class="code-line" data-code-line="3">p.put(&quot;value.serializer&quot;, StringSerializer.class);</span>
+<span class="code-line" data-code-line="4">p.put(&quot;acks&quot;, &quot;all&quot;);</span>
+<span class="code-line" data-code-line="5">p.put(&quot;enable.idempotence&quot;, true);</span>
+<span class="code-line" data-code-line="6">Producer&lt;String,String&gt; producer = new KafkaProducer&lt;&gt;(p);</span>
+<span class="code-line" data-code-line="7">producer.send(new ProducerRecord&lt;&gt;(&quot;demo&quot;, &quot;user-42&quot;, &quot;order-created&quot;),</span>
+<span class="code-line" data-code-line="8">  (meta, err) -&gt; { if (err != null) log(err); });</span>
+<span class="code-line" data-code-line="9">producer.close();</span></code></pre>
+    <div class="comp-actions"><button type="button" class="mini" data-step-prev>上一步</button><button type="button" class="mini" data-step-next>下一步</button><button type="button" class="mini primary" data-step-play>自动播放</button></div>
+    <div class="step-panel" data-step-panel="0" ><p>指定 bootstrap.servers、key/value serializer 与可靠性参数。</p></div><div class="step-panel" data-step-panel="1" hidden><p>ProducerRecord 带 topic、可选 key、value 与 headers；key 决定分区归属。</p></div><div class="step-panel" data-step-panel="2" hidden><p>send() 返回 Future，回调里处理成功或异常，不要在回调里做重业务。</p></div><div class="step-panel" data-step-panel="3" hidden><p>acks=all 且 min.insync.replicas≥2 是常用的可靠组合。</p></div><div class="step-panel" data-step-panel="4" hidden><p>close() 会冲刷缓冲区，忘记关闭会丢掉在途批次。</p></div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>点「下一步」或「自动播放」，代码行会随步骤高亮。讲三个坑：key 决定分区也就决定了该 key 的顺序；enable.idempotence 与 acks=all 配合才能在重试时不产生重复；close() 负责冲刷在途批次，进程直接退出会丢消息。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#producerapi" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#producerconfigs" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-rebalance" data-chapter-id="rebalance" data-component="step-demo"
+      data-interactions="上一步/下一步|自动播放|代码行高亮" data-script="逐步高亮代码行，重点解释两处：为什么关掉自动提交而用 commitSync，以及 CooperativeStickyAssignor 如何把「全组停摆」缩小成「局部迁移」。再点出 Rebalance 最常见的诱因其实是业务处理超时而不是扩容。">
+    <div class="ch-head"><span class="ch-no">09</span>
+      <div><h2>分步演示：消费者组与 Rebalance</h2><span class="ch-tag">分步演示器 · 上一步/下一步 / 自动播放 / 代码行高亮</span></div>
+      <button type="button" class="mini ghost" data-mark="rebalance" title="录制时打章节标记">打点</button></div>
+    <div class="comp" data-component="step-demo"><div class="step-bar"><button type="button" class="step-dot active" data-step="0">1. 加入组</button><button type="button" class="step-dot " data-step="1">2. 选 Leader</button><button type="button" class="step-dot " data-step="2">3. 下发方案</button><button type="button" class="step-dot " data-step="3">4. 触发再平衡</button><button type="button" class="step-dot " data-step="4">5. STW 与恢复</button><button type="button" class="step-dot " data-step="5">6. 进度续接</button></div>
+    <pre class="code"><code><span class="code-line" data-code-line="0">props.put(&quot;group.id&quot;, &quot;order-service&quot;);</span>
+<span class="code-line" data-code-line="1">props.put(&quot;enable.auto.commit&quot;, false);</span>
+<span class="code-line" data-code-line="2">props.put(&quot;partition.assignment.strategy&quot;,</span>
+<span class="code-line" data-code-line="3">  CooperativeStickyAssignor.class.getName());</span>
+<span class="code-line" data-code-line="4">while (true) {</span>
+<span class="code-line" data-code-line="5">  ConsumerRecords&lt;String,String&gt; rs = c.poll(Duration.ofMillis(500));</span>
+<span class="code-line" data-code-line="6">  for (ConsumerRecord&lt;String,String&gt; r : rs) handle(r);</span>
+<span class="code-line" data-code-line="7">  c.commitSync();</span>
+<span class="code-line" data-code-line="8">}</span></code></pre>
+    <div class="comp-actions"><button type="button" class="mini" data-step-prev>上一步</button><button type="button" class="mini" data-step-next>下一步</button><button type="button" class="mini primary" data-step-play>自动播放</button></div>
+    <div class="step-panel" data-step-panel="0" ><p>同 group.id 的实例向 GroupCoordinator 注册，触发首次 Rebalance。</p></div><div class="step-panel" data-step-panel="1" hidden><p>组内选出一个成员负责按分配策略计算分区归属方案。</p></div><div class="step-panel" data-step-panel="2" hidden><p>Coordinator 把分配结果同步给所有成员，进入稳定消费。</p></div><div class="step-panel" data-step-panel="3" hidden><p>成员增删、崩溃、订阅 Topic 分区数变化，或 max.poll 超时都会触发。</p></div><div class="step-panel" data-step-panel="4" hidden><p>Eager 协议下全组暂停消费并重新分配；协作式 sticky 可只迁移必要分区。</p></div><div class="step-panel" data-step-panel="5" hidden><p>从已提交 offset 恢复；若处理完未提交，会重复消费一段。</p></div></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>逐步高亮代码行，重点解释两处：为什么关掉自动提交而用 commitSync，以及 CooperativeStickyAssignor 如何把「全组停摆」缩小成「局部迁移」。再点出 Rebalance 最常见的诱因其实是业务处理超时而不是扩容。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#intro_consumers" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#consumerconfigs" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-faq" data-chapter-id="faq" data-component="readme-block"
+      data-interactions="锚点跳转|代码折叠" data-script="逐条念 FAQ 并配合前面组件的画面回指：讲全局有序时回到概念图谱，讲分区数时回到参数面板，讲消费滞后时打开这条命令。这一段适合做视频的收尾速记。">
+    <div class="ch-head"><span class="ch-no">10</span>
+      <div><h2>FAQ · 常见问题</h2><span class="ch-tag">README 块 · 锚点跳转 / 代码折叠</span></div>
+      <button type="button" class="mini ghost" data-mark="faq" title="录制时打章节标记">打点</button></div>
+    <div class="comp readme" data-component="readme-block">
+    <div class="badges"><span class="badge">DOC</span><span class="badge">FAQ</span><span class="badge">v1.0</span></div>
+    <ul class="readme-list"><li>Q：Kafka 能保证全局有序吗？A：只能保证分区内有序，需要全局有序就用单分区或按业务 key 归拢。</li><li>Q：消息被消费后会删除吗？A：不会，按 retention 时间/大小或日志压缩清理，因此支持多消费者组重放。</li><li>Q：分区数越多越好吗？A：不是，更多分区带来更多文件句柄、更多元数据与更长的 Leader 选举时间。</li><li>Q：为什么消费者比分区多却没提速？A：同组一个分区只分配给一个消费者，多余实例空闲。</li><li>Q：offset 存在哪？A：现代版本存在内部 Topic __consumer_offsets，由 Coordinator 管理。</li><li>Q：ZooKeeper 还是 KRaft？A：新版本推荐 KRaft 模式，元数据由 Controller  quorum 自管理。</li></ul>
+    <button type="button" class="mini" data-code-toggle>代码折叠/展开</button>
+    <pre class="code" data-code-box><code>// 查看消费组滞后情况
+bin/kafka-consumer-groups.sh --describe --group order-service --bootstrap-server localhost:9092</code></pre></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>逐条念 FAQ 并配合前面组件的画面回指：讲全局有序时回到概念图谱，讲分区数时回到参数面板，讲消费滞后时打开这条命令。这一段适合做视频的收尾速记。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/#faq" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#consumerconfigs" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a></div>
+  </section>
+<section class="chapter" id="ch-refs" data-chapter-id="refs" data-component="readme-block"
+      data-interactions="锚点跳转|代码折叠" data-script="最后把来源清单完整展示一遍，说明本页每张图、每条结论都能回到官方出处；同时提醒录制时右下角摄像头浮层与整个操作画面会被一起录进「此标签页」，成片保存本地目录，不上传云端。">
+    <div class="ch-head"><span class="ch-no">11</span>
+      <div><h2>参考 · 延伸阅读</h2><span class="ch-tag">README 块 · 锚点跳转 / 代码折叠</span></div>
+      <button type="button" class="mini ghost" data-mark="refs" title="录制时打章节标记">打点</button></div>
+    <div class="comp readme" data-component="readme-block">
+    <div class="badges"><span class="badge">DOC</span><span class="badge">REFERENCES</span><span class="badge">v1.0</span></div>
+    <ul class="readme-list"><li>Apache Kafka 官方文档（设计、配置、API、语义）</li><li>Kafka Quickstart：本地起一个三分区三副本的 Topic</li><li>Kafka Improvement Proposals：KRaft、协作式再平衡等设计原始讨论</li><li>《Kafka: The Definitive Guide》与官方设计文档 #design 章节</li><li>本页所有图形为构建期生成的内联 SVG，交互由前端增强，无第三方图片依赖</li></ul>
+    <button type="button" class="mini" data-code-toggle>代码折叠/展开</button>
+    <pre class="code" data-code-box><code># 官方设计文档入口
+https://kafka.apache.org/documentation/#design</code></pre></div>
+    <details class="script"><summary>讲稿锚点（录制时展开对照）</summary><p>最后把来源清单完整展示一遍，说明本页每张图、每条结论都能回到官方出处；同时提醒录制时右下角摄像头浮层与整个操作画面会被一起录进「此标签页」，成片保存本地目录，不上传云端。</p></details>
+    <div class="sources">来源：<a href="https://kafka.apache.org/documentation/" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://kafka.apache.org/documentation/#design" target="_blank" rel="noopener noreferrer">kafka.apache.org/documentation/</a><a href="https://cwiki.apache.org/confluence/display/KAFKA/Kafka+Improvement+Proposals" target="_blank" rel="noopener noreferrer">cwiki.apache.org/confluence/display/KAFKA/Kafk</a></div>
+  </section>
+    <section class="refs"><h2>参考与来源</h2><ol><li><a href="https://kafka.apache.org/documentation/" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/</a></li><li><a href="https://kafka.apache.org/quickstart" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/quickstart</a></li><li><a href="https://kafka.apache.org/documentation/#intro_topics" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#intro_topics</a></li><li><a href="https://kafka.apache.org/documentation/#design" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#design</a></li><li><a href="https://kafka.apache.org/documentation/#replication" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#replication</a></li><li><a href="https://kafka.apache.org/documentation/#intro_distribution" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#intro_distribution</a></li><li><a href="https://kafka.apache.org/documentation/#intro_consumers" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#intro_consumers</a></li><li><a href="https://kafka.apache.org/documentation/#consumerconfigs" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#consumerconfigs</a></li><li><a href="https://kafka.apache.org/documentation/#design_replicatedlog" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#design_replicatedlog</a></li><li><a href="https://kafka.apache.org/documentation/#producerconfigs" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#producerconfigs</a></li><li><a href="https://kafka.apache.org/documentation/#semantics" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#semantics</a></li><li><a href="https://kafka.apache.org/documentation/#transaction_design" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#transaction_design</a></li><li><a href="https://kafka.apache.org/documentation/#producerapi" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#producerapi</a></li><li><a href="https://kafka.apache.org/documentation/#faq" target="_blank" rel="noopener noreferrer">https://kafka.apache.org/documentation/#faq</a></li><li><a href="https://cwiki.apache.org/confluence/display/KAFKA/Kafka+Improvement+Proposals" target="_blank" rel="noopener noreferrer">https://cwiki.apache.org/confluence/display/KAFKA/Kafka+Improvement+Proposals</a></li></ol>
+      <p class="gen">本页由夜间 Agent 产线生成并自动 commit 部署；生成模型 @cf/openai/gpt-oss-120b；模板 github。</p></section>
+  </main></div>
+<div id="rec-root"></div>
+</body></html>

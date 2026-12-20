@@ -1,0 +1,78 @@
+import type { Env } from "./env";
+import type { QueueRow, QueueStatus, Priority, Mode, Depth } from "../shared/types";
+import { utcDay } from "../shared/budget";
+
+export async function getQueue(env: Env, limit = 100): Promise<QueueRow[]> {
+  const r = await env.DB.prepare("SELECT * FROM topic_queue ORDER BY CASE priority WHEN 'now' THEN 0 ELSE 1 END, created_at ASC LIMIT ?").bind(limit).all<QueueRow>();
+  return r.results ?? [];
+}
+
+export async function nextQueued(env: Env): Promise<QueueRow | null> {
+  const r = await env.DB.prepare(
+    "SELECT * FROM topic_queue WHERE status IN ('queued','quota_paused') ORDER BY CASE priority WHEN 'now' THEN 0 ELSE 1 END, created_at ASC LIMIT 1"
+  ).all<QueueRow>();
+  return (r.results ?? [])[0] ?? null;
+}
+
+export async function insertQueue(env: Env, row: Omit<QueueRow, "updated_at">): Promise<void> {
+  await env.DB.prepare(`INSERT INTO topic_queue
+    (id,slug,title,model_id,mode,depth,priority,cover_ai_image,status,est_neurons,used_neurons,run_id,attempts,error,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(row.id, row.slug, row.title, row.model_id, row.mode, row.depth, row.priority, row.cover_ai_image,
+      row.status, row.est_neurons, row.used_neurons, row.run_id, row.attempts, row.error, row.created_at, row.created_at).run();
+}
+
+export async function setQueueStatus(env: Env, id: string, status: QueueStatus, extra: { run_id?: string | null; error?: string | null; used_neurons?: number } = {}): Promise<void> {
+  await env.DB.prepare("UPDATE topic_queue SET status=?, run_id=COALESCE(?,run_id), error=?, used_neurons=COALESCE(?,used_neurons), updated_at=? WHERE id=?")
+    .bind(status, extra.run_id ?? null, extra.error ?? null, extra.used_neurons ?? null, Date.now(), id).run();
+}
+
+export async function getLedger(env: Env, day = utcDay()): Promise<{ estimated: number; actual: number; topics_done: number; quota_paused: number }> {
+  await env.DB.prepare("INSERT OR IGNORE INTO ledger (utc_day,estimated,actual,topics_done,quota_paused) VALUES (?,0,0,0,0)").bind(day).run();
+  const r = await env.DB.prepare("SELECT estimated,actual,topics_done,quota_paused FROM ledger WHERE utc_day=?").bind(day).first<{ estimated: number; actual: number; topics_done: number; quota_paused: number }>();
+  return r ?? { estimated: 0, actual: 0, topics_done: 0, quota_paused: 0 };
+}
+
+export async function reserveBudget(env: Env, est: number, day = utcDay()): Promise<void> {
+  await env.DB.prepare("INSERT OR IGNORE INTO ledger (utc_day,estimated,actual,topics_done,quota_paused) VALUES (?,0,0,0,0)").bind(day).run();
+  await env.DB.prepare("UPDATE ledger SET estimated=estimated+?, quota_paused=0 WHERE utc_day=?").bind(est, day).run();
+}
+
+export async function releaseBudget(env: Env, est: number, day = utcDay()): Promise<void> {
+  await env.DB.prepare("UPDATE ledger SET estimated=MAX(0,estimated-?) WHERE utc_day=?").bind(est, day).run();
+}
+
+export async function commitActual(env: Env, used: number, day = utcDay()): Promise<void> {
+  await env.DB.prepare("UPDATE ledger SET actual=actual+?, topics_done=topics_done+1 WHERE utc_day=?").bind(used, day).run();
+}
+
+export async function pauseQuota(env: Env, day = utcDay()): Promise<void> {
+  await env.DB.prepare("INSERT OR IGNORE INTO ledger (utc_day,estimated,actual,topics_done,quota_paused) VALUES (?,0,0,0,0)").bind(day).run();
+  await env.DB.prepare("UPDATE ledger SET quota_paused=1 WHERE utc_day=?").bind(day).run();
+}
+
+export async function upsertRun(env: Env, r: { run_id: string; topic_id: string; instance_id?: string | null; status: string; stage: string; detail?: string | null }): Promise<void> {
+  const now = Date.now();
+  await env.DB.prepare(`INSERT INTO runs (run_id,topic_id,instance_id,status,stage,detail,started_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(run_id) DO UPDATE SET status=excluded.status, stage=excluded.stage, detail=excluded.detail,
+      instance_id=COALESCE(excluded.instance_id,runs.instance_id), updated_at=excluded.updated_at`)
+    .bind(r.run_id, r.topic_id, r.instance_id ?? null, r.status, r.stage, r.detail ?? null, now, now).run();
+}
+
+export async function publishTopic(env: Env, row: { slug: string; title: string; mode: Mode; model_id: string; chapters: number }): Promise<void> {
+  await env.DB.prepare(`INSERT INTO topics (slug,title,mode,model_id,chapters,published_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(slug) DO UPDATE SET title=excluded.title, mode=excluded.mode, model_id=excluded.model_id,
+      chapters=excluded.chapters, published_at=excluded.published_at`)
+    .bind(row.slug, row.title, row.mode, row.model_id, row.chapters, Date.now()).run();
+}
+
+export async function listTopics(env: Env) {
+  const r = await env.DB.prepare("SELECT * FROM topics ORDER BY published_at DESC").all();
+  return r.results ?? [];
+}
+
+export type NewTopic = {
+  id: string; slug: string; title: string; model_id: string;
+  mode: Mode; depth: Depth; priority: Priority; cover_ai_image: number; est_neurons: number;
+};

@@ -1,0 +1,103 @@
+{
+  "note": "Workers AI Free 档可选模型白名单。神经元单价按官方 $0.011/1000 Neurons 与 token 定价换算，估算值用于排产预算，非精确账单；以 Cloudflare 官方 pricing / changelog 为准。目录会轮换，退役模型返回 410/5028，调度器会标 retired 并回退默认模型。",
+  "default": "@cf/zai-org/glm-4.7-flash",
+  "first_topic_model": "@cf/openai/gpt-oss-120b",
+  "excluded": [
+    "@cf/moonshotai/kimi-k2.6",
+    "@cf/moonshotai/kimi-k2.7-code",
+    "@cf/zai-org/glm-5.2",
+    "@cf/deepseek-ai/deepseek-v4-flash-0731",
+    "@cf/deepseek-ai/deepseek-v4-pro"
+  ],
+  "excluded_note": "前沿模型需 Workers Paid 或 AI Gateway 预付 credits；第三方闭源模型走 Unified Billing，均不属于 Free 范畴。",
+  "models": [
+    {
+      "id": "@cf/zai-org/glm-4.7-flash",
+      "label": "GLM-4.7 Flash",
+      "license": "开放权重",
+      "neurons_in_per_m": 5455,
+      "neurons_out_per_m": 36364,
+      "tier": "极省",
+      "strength": "中文通顺、结构化输出稳、便宜到可分章节多次生成与自审重试",
+      "recommended": "批量夜间日常默认；快档主题；修订轮次",
+      "retired": false
+    },
+    {
+      "id": "@cf/openai/gpt-oss-120b",
+      "label": "gpt-oss 120B",
+      "license": "Apache-2.0",
+      "neurons_in_per_m": 31818,
+      "neurons_out_per_m": 68182,
+      "tier": "均衡",
+      "strength": "技术语义、代码理解与长章节组织较稳",
+      "recommended": "技术类深档主题；首个落地主题 Kafka 技术学习",
+      "retired": false
+    },
+    {
+      "id": "@cf/openai/gpt-oss-20b",
+      "label": "gpt-oss 20B",
+      "license": "Apache-2.0",
+      "neurons_in_per_m": 9091,
+      "neurons_out_per_m": 27273,
+      "tier": "省",
+      "strength": "较小体积下的代码与结构化输出",
+      "recommended": "技术类快档、预算紧张时替代 120B",
+      "retired": false
+    },
+    {
+      "id": "@cf/google/gemma-4-26b-a4b-it",
+      "label": "Gemma 4 26B",
+      "license": "开放权重",
+      "neurons_in_per_m": 9091,
+      "neurons_out_per_m": 27273,
+      "tier": "省",
+      "strength": "多语言与科普讲解文本",
+      "recommended": "公众号叙事型、科普型主题",
+      "retired": false
+    },
+    {
+      "id": "@cf/nvidia/nemotron-3-120b-a12b",
+      "label": "Nemotron 3 120B",
+      "license": "开放权重",
+      "neurons_in_per_m": 45455,
+      "neurons_out_per_m": 136364,
+      "tier": "贵",
+      "strength": "256K 上下文，长材料一次性消化",
+      "recommended": "需要长上下文的少数深档主题（会明显压缩当日产能）",
+      "retired": false
+    },
+    {
+      "id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "label": "Llama 3.3 70B",
+      "license": "开放权重",
+      "neurons_in_per_m": 26668,
+      "neurons_out_per_m": 204805,
+      "tier": "贵",
+      "strength": "英文资料改写与论证链",
+      "recommended": "知乎论证型主题的备选",
+      "retired": false
+    },
+    {
+      "id": "@cf/meta/llama-3.2-3b-instruct",
+      "label": "Llama 3.2 3B",
+      "license": "开放权重",
+      "neurons_in_per_m": 4625,
+      "neurons_out_per_m": 30475,
+      "tier": "极省",
+      "strength": "短文本归一、摘要、打标",
+      "recommended": "研究阶段的抓取内容摘要（流水线内部）",
+      "retired": false
+    },
+    {
+      "id": "@cf/meta/llama-3.2-1b-instruct",
+      "label": "Llama 3.2 1B",
+      "license": "开放权重",
+      "neurons_in_per_m": 2457,
+      "neurons_out_per_m": 18252,
+      "tier": "极省",
+      "strength": "最便宜的分类/抽取",
+      "recommended": "质检阶段的轻量结构化判定",
+      "retired": false
+    }
+  ]
+}

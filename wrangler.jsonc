@@ -1,0 +1,70 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Worker 名称 = *.workers.dev 前缀；Workers Builds 要求与控制台 Worker 名一致
+  "name": "knowledge-studio",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-04-07",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 静态知识页由构建期生成，边缘直返，不消耗 Worker 请求额度
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+
+  // 双入口：workers.dev 备份 + 国内自有域名新子域（与 game./tcm./anim. 共用同一 zone）
+  // routes 出现时必须显式声明 workers_dev，否则会被推断为 false 静默关掉 workers.dev
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "studio.yiweizhihai.fun", "custom_domain": true }
+  ],
+
+  // Workers AI：无本地模拟，wrangler dev 时推理也会远程执行并计入免费额度。
+  // vars.MOCK_AI=1 或 .dev.vars 可完全离线跑通产线（零 Neurons）。
+  "ai": { "binding": "AI" },
+
+  // 全局串行调度器：额度账本 + 取队首 + 全局互斥锁
+  "durable_objects": {
+    "bindings": [{ "name": "SCHEDULER", "class_name": "Scheduler" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Scheduler"] }
+  ],
+
+  // 单主题长流程：研究 → 结构 → 质检 → commit → 等部署 → 回写
+  "workflows": [
+    { "name": "topic-workflow", "binding": "TOPIC_WORKFLOW", "class_name": "TopicWorkflow" }
+  ],
+
+  // 仅做「今晚批次」分发；长期待办队列在 D1（Queues Free 只留存 24h）
+  "queues": {
+    "producers": [{ "queue": "topic-batch", "binding": "BATCH_QUEUE" }],
+    "consumers": [
+      { "queue": "topic-batch", "max_batch_size": 10, "max_batch_timeout": 30 }
+    ]
+  },
+
+  // UTC 18:00 = 北京时间次日 02:00（夜里）；额度按 UTC 00:00 重置，此处仍在当周期第 18 小时
+  "triggers": { "crons": ["0 18 * * *"] },
+
+  "vars": {
+    "MOCK_AI": "0",
+    "MOCK_GITHUB": "0",
+    "GITHUB_OWNER": "",
+    "GITHUB_REPO": "",
+    "GITHUB_BRANCH": "main",
+    "FREE_NEURONS_PER_DAY": "10000"
+  },
+
+  // database_id 必须先执行 npm run d1:create 后替换（见部署操作文档）
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studio-db",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+
+  "observability": { "enabled": true }
+}

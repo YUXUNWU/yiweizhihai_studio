@@ -1,0 +1,12 @@
+{
+  "topics": [
+    {
+      "slug": "kafka",
+      "title": "Kafka 技术学习",
+      "mode": "github",
+      "model_id": "@cf/openai/gpt-oss-120b",
+      "depth": "deep",
+      "chapters": 11
+    }
+  ]
+}

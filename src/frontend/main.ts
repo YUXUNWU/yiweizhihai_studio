@@ -32,7 +32,11 @@ async function renderHome() {
   for (const t of index?.topics ?? []) map.set(t.slug, t);
   for (const t of dbTopics?.topics ?? []) map.set(t.slug, { ...map.get(t.slug), ...t });
   const topics = [...map.values()];
-  const free = status?.free ?? 10000, remaining = Math.max(0, free - (status?.estimated ?? 0));
+  const aiRemaining = typeof status?.ai_remaining === "number" ? status.ai_remaining : null;
+  const remaining = aiRemaining != null ? aiRemaining.toLocaleString() : "—";
+  const remainingLabel = aiRemaining != null
+    ? `今日剩余 Neurons（CF 实测${status?.quota_paused ? " · 队列已暂停" : ""}）`
+    : "今日剩余 Neurons（未配置 CF 用量查询）";
 
   app.innerHTML = `
   <div class="hero"><div class="kicker">KNOWLEDGE AS A WEBSITE</div>
@@ -41,7 +45,7 @@ async function renderHome() {
   </div>
   <div class="stat-row">
     <div class="stat"><b>${topics.length}</b><span>已上线知识主题</span></div>
-    <div class="stat"><b>${remaining.toLocaleString()}</b><span>今日剩余 Neurons（UTC 日切）</span></div>
+    <div class="stat"><b>${remaining}</b><span>${remainingLabel}</span></div>
     <div class="stat"><b>${status?.queue?.filter((q: any) => q.status === "queued" || q.status === "quota_paused").length ?? "—"}</b><span>队列待办</span></div>
     <div class="stat"><b>4</b><span>知识模板范式</span></div>
   </div>
@@ -290,10 +294,14 @@ async function renderAgent() {
       const progress: any[] = s.progress ?? [];
       const active = lastRunning ? (progress.find((p: any) => p.stage !== "published") ?? progress[0]) : null;
       const live = active ? Number(active.neurons ?? 0) : 0;
-      const used = Number(s.actual ?? 0) + live;
-      const barUsed = Math.max(Number(s.estimated ?? 0), used);
+      const hasAi = typeof s.ai_used === "number";
+      const apiUsed = hasAi ? Number(s.ai_used) : 0;
+      const used = hasAi ? apiUsed : Number(s.actual ?? 0) + live;
+      const barUsed = Math.max(hasAi ? apiUsed : Number(s.estimated ?? 0), hasAi ? 0 : used);
       qBar.style.width = `${Math.min(100, Math.round((barUsed / Math.max(Number(s.free ?? 1), 1)) * 100))}%`;
-      qText.textContent = `${s.day} · 已消耗 ${used} / 已排产 ${s.estimated} / 免费 ${s.free} Neurons · 剩余 ${Math.max(0, Number(s.free ?? 0) - barUsed)}${live ? `（含进行中 ${live}）` : ""}${s.quota_paused ? " · 已暂停等明日" : ""}`;
+      qText.textContent = hasAi
+        ? `${s.day} · CF 实测已用 ${Math.round(apiUsed)} / 免费 ${s.free} Neurons · 剩余约 ${Math.max(0, Math.round(Number(s.free ?? 0) - apiUsed))}（可能有延迟）${live ? ` · 进行中约 ${live}` : ""}${s.quota_paused ? " · 队列已暂停" : ""}`
+        : `${s.day} · 未配置 CF 用量查询（内部排产预算 ${s.estimated}）${live ? ` · 进行中约 ${live}` : ""}${s.quota_paused ? " · 队列已暂停" : ""}`;
 
       const rows: any[] = [...(s.queue ?? [])];
       if (justSubmitted && !rows.some((x: any) => x.id === justSubmitted.id)) rows.unshift(justSubmitted);

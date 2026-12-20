@@ -115,10 +115,14 @@ export async function callAI(env: Env, modelId: string, prompt: string, maxToken
     if (e instanceof AiCallError) throw e;
     const err = e as { status?: number; code?: string | number; message?: string };
     const msg = String(err?.message ?? e);
-    if (/daily free allocation|used up|quota|3036|4006|429/i.test(msg) || err?.status === 429) {
+    if (/daily free allocation|used up your daily|4006|3036/i.test(msg)
+      || err?.code === 4006 || err?.code === "4006" || err?.status === 4006) {
       throw new AiCallError("QUOTA_EXHAUSTED", msg);
     }
     if (/410|5028|retired|no longer/i.test(msg)) throw new AiCallError("MODEL_RETIRED", msg);
+    if (/rate limit|too many requests|\b429\b/i.test(msg) || err?.status === 429 || err?.code === 429) {
+      throw new AiCallError("RATE_LIMITED", msg);
+    }
     throw new AiCallError("AI_FAILED", msg);
   }
 }
@@ -306,7 +310,7 @@ JSON 顶层字段：slug("${payload.slug}"),title, mode("${mode}"),model_id("${m
       onProgress?.({ stage: "generate", detail: `第 ${round + 1} 轮生成完成（累计 ${neurons} Neurons），正在质检…`, neurons });
     } catch (e) {
       const err = e as AiCallError;
-      if (err.code === "QUOTA_EXHAUSTED" || err.code === "MODEL_RETIRED") throw err;
+      if (err.code === "QUOTA_EXHAUSTED" || err.code === "MODEL_RETIRED" || err.code === "RATE_LIMITED") throw err;
       return { topic: fallback(), neurons, source: "mock", errors: [err.message] };
     }
     let candidate: TopicDSL;

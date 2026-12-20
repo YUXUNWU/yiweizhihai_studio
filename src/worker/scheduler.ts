@@ -96,25 +96,31 @@ export class Scheduler extends DurableObject<Env> {
       }
       await this.recoverStaleLock();
     }
+    const usage = await this.aiUsage();
+    const realRemaining = usage.used == null ? null : Math.max(0, free - usage.used);
     if (ledger.quota_paused) {
-      return { status: "quota_paused", day, remaining: Math.max(0, free - ledger.actual), detail: "今日免费额度已暂停，等待下一个 UTC 日切" };
+      return { status: "quota_paused", day, remaining: realRemaining ?? 0, detail: "今日免费额度已暂停，等待下一个 UTC 日切" };
     }
 
     const row = await nextQueued(this.env);
-    if (!row) return { status: "empty", day, remaining: free - ledger.estimated };
+    if (!row) return { status: "empty", day, remaining: realRemaining ?? free - ledger.estimated };
 
     const est = estimateNeurons(CATALOG, row.model_id, row.depth, row.mode, TPL);
-    const remaining = free - ledger.estimated;
+    // 配置了 CF 用量接口时，剩余额度以 CF 实测用量为准；未配置才退回本地账本预算
+    const remaining = realRemaining ?? (free - ledger.estimated);
     if (remaining < est) {
       await pauseQuota(this.env, day);
       return { status: "quota_reserved_full", day, remaining, detail: `剩余 ${remaining} Neurons < 本主题预算 ${est}，任务原地留队` };
     }
 
     const runId = `run-${Date.now().toString(36)}-${row.slug}`;
-    // 先落运行态再创建实例：避免 Workflow 极快完成时 finalize 回写被后写的 running 覆盖
+    // 先落运行态、预留预算并上锁，再创建 Workflow：
+    // 避免实例极快失败时 finish 先于 tick 收尾，导致 running 标志被后写覆盖或预算漏释放
     await setQueueStatus(this.env, row.id, "running", { run_id: runId, error: null });
     await upsertRun(this.env, { run_id: runId, topic_id: row.id, status: "running", stage: "queued", detail: `trigger=${trigger}` });
     this.setFlag("current", JSON.stringify({ run_id: runId, topic_id: row.id, est, day, started_at: Date.now() }));
+    await reserveBudget(this.env, est, day);
+    this.setFlag("running", "1");
     try {
       await this.env.TOPIC_WORKFLOW.create({
         id: runId,
@@ -126,13 +132,13 @@ export class Scheduler extends DurableObject<Env> {
         }
       });
     } catch (e) {
+      await releaseBudget(this.env, est, day);
       await setQueueStatus(this.env, row.id, "queued", { run_id: null, error: `Workflow 创建失败：${String(e)}` });
+      this.setFlag("running", "0");
       this.setFlag("current", "{}");
       return { status: "busy", day, detail: `Workflow 创建失败：${String(e)}` };
     }
 
-    await reserveBudget(this.env, est, day);
-    this.setFlag("running", "1");
     return { status: "started", run_id: runId, topic: row.title, remaining: remaining - est, day };
   }
 
@@ -163,7 +169,16 @@ export class Scheduler extends DurableObject<Env> {
       } else if (input.quota) {
         await releaseBudget(this.env, est, day);
         await pauseQuota(this.env, day);
-        await setQueueStatus(this.env, input.topic_id, "quota_paused", { error: input.error ?? "额度耗尽" });
+        let detail = input.error ?? "额度耗尽";
+        const usage = await this.aiUsage();
+        if (usage.used != null) {
+          const free = dailyFreeNeurons(this.env);
+          const left = Math.max(0, free - usage.used);
+          if (left > 0) {
+            detail = `${detail}（CF 实测已用 ${Math.round(usage.used)} / 免费 ${free}，剩余约 ${Math.round(left)} Neurons：上游配额状态与实测用量不一致）`;
+          }
+        }
+        await setQueueStatus(this.env, input.topic_id, "quota_paused", { error: detail });
       } else {
         await releaseBudget(this.env, est, day);
         // 非额度类失败（含模型退役）落到 failed 终态，不再自动回队阻塞后续任务；
@@ -186,14 +201,66 @@ export class Scheduler extends DurableObject<Env> {
     return { chained: { status: "quota_paused", day } };
   }
 
-  async status(): Promise<{ day: string; free: number; estimated: number; actual: number; quota_paused: boolean; running: boolean; queue: unknown[] }> {
+  async status(): Promise<{ day: string; free: number; estimated: number; actual: number; quota_paused: boolean; running: boolean; queue: unknown[]; ai_used: number | null; ai_remaining: number | null; ai_usage_cached_at: number | null }> {
     this.ensure();
     const day = utcDay(), free = dailyFreeNeurons(this.env);
     const l = await getLedger(this.env, day);
+    const usage = await this.aiUsage();
     return {
       day, free, estimated: l.estimated, actual: l.actual, quota_paused: !!l.quota_paused,
-      running: this.getFlag("running") === "1", queue: await getQueue(this.env, 50)
+      running: this.getFlag("running") === "1", queue: await getQueue(this.env, 50),
+      ai_used: usage.used,
+      ai_remaining: usage.used == null ? null : Math.max(0, Math.round(free - usage.used)),
+      ai_usage_cached_at: usage.cached_at ?? null
     };
+  }
+
+  /**
+   * 查询 Cloudflare GraphQL Analytics 当天真实 Workers AI Neurons 用量。
+   * 需要 secret CF_ANALYTICS_TOKEN（Account Analytics Read）与变量 CF_ACCOUNT_ID；未配置时返回 null。
+   * 结果在 DO state 缓存 60 秒，避免前端轮询打爆 GraphQL 限额；Analytics 可能有分钟级延迟。
+   */
+  async aiUsage(): Promise<{ used: number | null; count?: number; cached_at?: number; error?: string }> {
+    this.ensure();
+    const day = utcDay();
+    let cache: { day?: string; used?: number; count?: number; at?: number } = {};
+    try { cache = JSON.parse(this.getFlag("ai_usage") ?? "{}"); } catch { /* ignore */ }
+    if (cache.day === day && typeof cache.used === "number" && cache.at && Date.now() - cache.at < 60_000) {
+      return { used: cache.used, count: cache.count, cached_at: cache.at };
+    }
+    const token = this.env.CF_ANALYTICS_TOKEN, account = this.env.CF_ACCOUNT_ID;
+    if (!token || !account) return { used: null };
+    try {
+      const start = `${day}T00:00:00Z`;
+      const end = new Date(Date.parse(start) + 86400000).toISOString();
+      const query = `query($accountTag: string!, $start: Time!, $end: Time!) {
+        viewer { accounts(filter: {accountTag: $accountTag}) {
+          aiInferenceAdaptiveGroups(limit: 10000, filter: {datetime_geq: $start, datetime_leq: $end}) {
+            count
+            sum { totalNeurons }
+          }
+        } }
+      }`;
+      const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ query, variables: { accountTag: account, start, end } })
+      });
+      if (!res.ok) throw new Error(`CF GraphQL HTTP ${res.status}`);
+      const j = await res.json() as {
+        data?: { viewer?: { accounts?: { aiInferenceAdaptiveGroups?: { count?: number; sum?: { totalNeurons?: number } }[] }[] } };
+        errors?: unknown;
+      };
+      if (j.errors) throw new Error(JSON.stringify(j.errors).slice(0, 180));
+      const groups = j.data?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups ?? [];
+      let used = 0, count = 0;
+      for (const g of groups) { used += Number(g.sum?.totalNeurons ?? 0); count += Number(g.count ?? 0); }
+      const at = Date.now();
+      this.setFlag("ai_usage", JSON.stringify({ day, used, count, at }));
+      return { used, count, cached_at: at };
+    } catch (e) {
+      return { used: null, error: String((e as Error)?.message ?? e).slice(0, 180) };
+    }
   }
 
   async isRunning(): Promise<boolean> {

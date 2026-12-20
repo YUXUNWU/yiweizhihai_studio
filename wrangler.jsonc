@@ -80,7 +80,8 @@
     "GITHUB_OWNER": "YUXUNWU",
     "GITHUB_REPO": "yiweizhihai_studio",
     "GITHUB_BRANCH": "main",
-    "FREE_NEURONS_PER_DAY": "10000"
+    "FREE_NEURONS_PER_DAY": "10000",
+    "CF_ACCOUNT_ID": "a5df796758c4c21ed5e67726b1b647ed"
   },
   // database_id 必须先执行 npm run d1:create 后替换（见部署操作文档）
   "d1_databases": [

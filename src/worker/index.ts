@@ -176,12 +176,16 @@ async function handleApi(req: Request, env: Env, path: string, ctx?: ExecutionCo
   if (path === "/api/agent/queue" && method === "GET") {
     if (!authorized(req, env)) return fail("未授权", 401);
     const day = utcDay(), free = dailyFreeNeurons(env);
-    const [q, l, progress, running] = await Promise.all([
-      getQueue(env), getLedger(env, day), getProgress(env, 20), schedulerStub(env).isRunning()
+    const [q, l, progress, running, usage] = await Promise.all([
+      getQueue(env), getLedger(env, day), getProgress(env, 20), schedulerStub(env).isRunning(), schedulerStub(env).aiUsage()
     ]);
     return json({
       day, free, estimated: l.estimated, actual: l.actual,
-      remaining: free - l.estimated, quota_paused: !!l.quota_paused,
+      remaining: l.quota_paused ? 0 : Math.max(0, free - l.estimated), quota_paused: !!l.quota_paused,
+      ai_used: usage.used,
+      ai_remaining: usage.used == null ? null : Math.max(0, Math.round(free - usage.used)),
+      ai_usage_cached_at: usage.cached_at ?? null,
+      ai_usage_error: usage.error ?? null,
       running, progress, queue: q
     });
   }

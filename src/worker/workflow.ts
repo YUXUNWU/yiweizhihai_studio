@@ -58,7 +58,7 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
       depth: p.depth ?? "deep", priority: p.priority, slug: p.slug, cover_ai_image: p.cover_ai_image,
       source_type: p.source_type, resource_id: p.resource_id
     };
-    let generated: Generated & { halted?: string };
+    let generated: Generated & { halted?: string; haltedMsg?: string };
     if (isResource) {
       if (isMockAI(this.env)) {
         // 模拟模式不调用 AI：沿用 PDF 模式离线模板，保留资源来源与页数说明
@@ -71,7 +71,7 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
         const plan = resourcePlan(study, TPL, p.mode);
         await mark("generate", `模型 ${p.model_id} · PDF ${study.pageCount ?? study.items.length} 页 → ${plan.count} 章逐章生成`);
         const chapters: any[] = [];
-        let neurons = 0, halted = "";
+        let neurons = 0, halted = "", haltedMsg = "";
         for (let i = 0; i < plan.count; i++) {
           const group = plan.groups[i];
           const out = await step.do(`pdf-chapter-${i + 1}`, { retries: { limit: 2, delay: "15 seconds" } }, async () => {
@@ -80,12 +80,12 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
               return await generateResourceChapter(this.env, payload, CATALOG, TPL, plan, i);
             } catch (e) {
               if (e instanceof AiCallError && (e.code === "QUOTA_EXHAUSTED" || e.code === "MODEL_RETIRED")) {
-                return { halted: e.code } as { halted: string };
+                return { halted: e.code, haltedMsg: e.message } as { halted: string; haltedMsg: string };
               }
               throw e;
             }
-          }) as { chapter?: any; neurons?: number; detail?: string; halted?: string };
-          if (out.halted) { halted = out.halted; break; }
+          }) as { chapter?: any; neurons?: number; detail?: string; halted?: string; haltedMsg?: string };
+          if (out.halted) { halted = out.halted; haltedMsg = out.haltedMsg ?? ""; break; }
           neurons += out.neurons ?? 0;
           chapters.push(out.chapter);
           await mark("generate", out.detail ?? `第 ${i + 1}/${plan.count} 章完成`, neurons);
@@ -93,7 +93,7 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
         spent = neurons;
         if (halted) {
           const t = buildMockTopic({ slug: p.slug, title: p.title, mode: p.mode, model_id: p.model_id, depth: p.depth ?? "deep" }, CATALOG, TPL);
-          generated = { topic: t, neurons, source: "mock", errors: [halted], halted };
+          generated = { topic: t, neurons, source: "mock", errors: [halted], halted, haltedMsg };
         } else {
           generated = await step.do("pdf-assemble", { retries: { limit: 1, delay: "15 seconds" } }, async () => {
             await mark("generate", `合并 ${chapters.length} 章并质检…`, neurons);
@@ -114,17 +114,17 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
           if (e instanceof AiCallError && (e.code === "QUOTA_EXHAUSTED" || e.code === "MODEL_RETIRED")) {
             // 不重试、不吞掉：交给 finalize 让调度器暂停当日批次
             const t = buildMockTopic({ slug: p.slug, title: p.title, mode: p.mode, model_id: p.model_id, depth: p.depth ?? "deep" }, CATALOG, TPL);
-            return { topic: t, neurons: 0, source: "mock", errors: [e.code], halted: e.code } as Generated & { halted: string };
+            return { topic: t, neurons: 0, source: "mock", errors: [e.code], halted: e.code, haltedMsg: e.message } as Generated & { halted: string; haltedMsg: string };
           }
           throw e;
         }
-      }) as Generated & { halted?: string };
+      }) as Generated & { halted?: string; haltedMsg?: string };
       spent = generated.neurons;
     }
 
     const checked = await step.do("validate", async () => {
       await mark("validate", "schema + 六维能力矩阵复核中…");
-      if (generated.halted) return { ok: false, halted: generated.halted, score: 0, errors: [generated.halted], source: generated.source, neurons: 0 };
+      if (generated.halted) return { ok: false, halted: generated.halted, haltedMsg: generated.haltedMsg ?? "", score: 0, errors: [generated.halted], source: generated.source, neurons: 0 };
       const v = validateTopic(generated.topic, CATALOG, TPL);
       await mark("validate", `质检完成：${v.score} 分 · ${v.ok ? "通过" : `未通过（${v.errors.length} 条问题）`}`, generated.neurons);
       return { ok: v.ok, halted: "", score: v.score, errors: v.errors.slice(0, 20), source: generated.source, neurons: generated.neurons };
@@ -135,10 +135,14 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
 
     if (checked.halted === "QUOTA_EXHAUSTED") {
       quota = true;
-      error = "Workers AI 每日免费额度已耗尽，任务原地留队，等下一个 UTC 日切继续";
+      error = checked.haltedMsg
+        ? `Workers AI 配额/上游 4006 错误：${checked.haltedMsg}`
+        : "Workers AI 每日免费额度已耗尽，任务原地留队，等下一个 UTC 日切继续";
       await mark("error", error, checked.neurons);
     } else if (checked.halted === "MODEL_RETIRED") {
-      error = "所选模型 ID 已退役（410/5028），请改选白名单内模型后重试";
+      error = checked.haltedMsg
+        ? `所选模型不可用：${checked.haltedMsg}`
+        : "所选模型 ID 已退役（410/5028），请改选白名单内模型后重试";
       await mark("error", error, checked.neurons);
     } else if (!checked.ok) {
       error = `质检未通过(${checked.score}分)：${checked.errors.slice(0, 5).join("；")}`;

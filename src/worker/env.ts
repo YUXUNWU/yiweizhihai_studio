@@ -16,6 +16,7 @@ export interface SchedulerStub {
   status(): Promise<unknown>;
   isRunning(): Promise<boolean>;
   unlock(): Promise<void>;
+  aiUsage(): Promise<{ used: number | null; count?: number; cached_at?: number; error?: string }>;
 }
 export interface SchedulerNamespace {
   idFromName(name: string): string;
@@ -35,6 +36,9 @@ export interface Env {
 
   STUDIO_KEY?: string;
   GITHUB_TOKEN?: string;
+  /** 可选：查询 Cloudflare GraphQL Analytics 真实 Workers AI 用量 */
+  CF_ACCOUNT_ID?: string;
+  CF_ANALYTICS_TOKEN?: string;
   GITHUB_OWNER: string;
   GITHUB_REPO: string;
   GITHUB_BRANCH: string;

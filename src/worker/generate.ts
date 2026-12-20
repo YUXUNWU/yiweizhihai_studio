@@ -9,11 +9,19 @@ export class AiCallError extends Error {
   constructor(public code: string, message: string) { super(message); }
 }
 
-/** 从 Workers AI 多种返回形态里抽取文本 */
+/** 从 Workers AI 多种返回形态里抽取文本（跳过空字符串，避免掩盖其他字段） */
 export function extractText(resp: unknown): string {
-  if (typeof resp === "string") return resp;
+  if (typeof resp === "string") return resp.trim() ? resp : "";
   const r = resp as Record<string, any>;
-  return String(r?.response ?? r?.output_text ?? r?.result?.response ?? r?.text ?? r?.choices?.[0]?.message?.content ?? "");
+  const content = r?.choices?.[0]?.message?.content ?? r?.result?.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) {
+    const joined = content.map((p: any) => typeof p === "string" ? p : String(p?.text ?? "")).join("");
+    if (joined.trim()) return joined;
+  }
+  for (const c of [r?.response, r?.output_text, r?.result?.response, r?.text, content, r?.result?.text, r?.choices?.[0]?.text]) {
+    if (typeof c === "string" && c.trim()) return c;
+  }
+  return "";
 }
 
 export function extractJson(text: string): unknown {
@@ -42,7 +50,10 @@ export async function callAI(env: Env, modelId: string, prompt: string, maxToken
     ]);
     if (timer) clearTimeout(timer);
     const text = extractText(resp);
-    if (!text) throw new AiCallError("EMPTY", "AI 返回空文本");
+    if (!text) {
+      const reason = (resp as any)?.choices?.[0]?.finish_reason ?? (resp as any)?.finish_reason;
+      throw new AiCallError("EMPTY", reason ? `AI 返回空文本（finish_reason=${reason}）` : "AI 返回空文本");
+    }
     return { text };
   } catch (e) {
     if (e instanceof AiCallError) throw e;
@@ -120,7 +131,8 @@ ${componentRules()}
 必须覆盖本组每一页的要点，不能编造页面之外的事实；props 要用这些要点做可视化；sources 必须逐页列出下面的 pdf:// 地址。
 页面原文（页码即来源）：
 ${sourceText}`;
-  const r = await callAI(env, payload.model_id, prompt, 2000);
+  // gpt-oss 等推理模型会先消耗推理 token；预算过低时正文可能为空，需预留充足额度
+  const r = await callAI(env, payload.model_id, prompt, 4000);
   const neurons = measureNeurons(catalog, payload.model_id, prompt, r.text);
   let chapter: any;
   try { chapter = extractJson(r.text); } catch { throw new AiCallError("BAD_JSON", `PDF 第 ${i + 1} 章返回非 JSON`); }

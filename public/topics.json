@@ -41,6 +41,14 @@
       "chapters": 7
     },
     {
+      "slug": "topic-1efj53t",
+      "title": "三国演义_第一回",
+      "mode": "wechat",
+      "model_id": "@cf/openai/gpt-oss-120b",
+      "depth": "deep",
+      "chapters": 5
+    },
+    {
       "slug": "topic-1vl8dws",
       "title": "历史可视化：四渡赤水",
       "mode": "xhs",

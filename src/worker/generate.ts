@@ -134,8 +134,13 @@ function tplRules(tpl: TemplateCatalog, mode: string): string {
 }
 
 function componentRules(): string {
-  return `组件必填 props：concept-graph→nodes;topology→nodes;parameter-panel→params;state-machine→states+transitions;
-timeline→events;compare-matrix→rows+columns;step-demo→steps;qa-card→question;cover-card→kicker;narrative-block→paragraphs;readme-block→bullets。
+  return `组件必填 props 与精确字段名：
+concept-graph→nodes[{id,label,desc}],edges[{from,to,label}]；topology→nodes[{id,label,desc}],edges[{from,to,label}]；
+parameter-panel→params[{key,label,min,max,value,unit}]；state-machine→states[{id,label,desc}],transitions[{from,to,event,desc}]；
+timeline→events[{at,label,desc}]；compare-matrix→rows[{label,cells[]}],columns[]；
+step-demo→steps[{label,text,code}]；qa-card→question,answer；cover-card→kicker,takeaway,bullets；
+narrative-block→paragraphs[]；readme-block→bullets[],code。
+必须严格使用以上字段名（例如时间线用 at/label/desc，不要写 time/description）。
 每章必须含 id/title/component/props/script/sources(非空URL数组)；尽量给 props.analogy 提供形象化类比。`;
 }
 

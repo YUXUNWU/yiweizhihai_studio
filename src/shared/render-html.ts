@@ -1,5 +1,6 @@
 import type { TopicDSL, Chapter, ChapterProps, Mode } from "./types";
 import { COMPONENT_META } from "./component-meta";
+import { normalizeTopic } from "./normalize";
 
 export function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
@@ -204,6 +205,7 @@ const LAYOUT_LABEL: Record<Mode, string> = {
 };
 
 export function renderTopicHTML(topic: TopicDSL): string {
+  topic = normalizeTopic(topic);
   const toc = topic.chapters.map((c, i) => `<a href="#ch-${esc(c.id)}" data-toc="${esc(c.id)}"><span>${String(i + 1).padStart(2, "0")}</span>${esc(c.title)}</a>`).join("");
   const chapters = topic.chapters.map(chapterHTML).join("\n");
   const sources = [...new Set(topic.chapters.flatMap(c => c.sources ?? []))];

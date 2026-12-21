@@ -9,6 +9,7 @@ import { research, researchResource } from "./research";
 import { generateTopic, AiCallError, resourcePlan, generateResourceChapter, finalizeResourceTopic } from "./generate";
 import type { Generated, GenerateProgress } from "./generate";
 import { validateTopic } from "../shared/schema";
+import { normalizeTopic } from "../shared/normalize";
 import { buildMockTopic } from "./mock";
 import { commitTopic } from "./github";
 import { isMockAI, isMockGithub } from "./env";
@@ -121,6 +122,7 @@ export class TopicWorkflow extends WorkflowEntrypoint<Env, TopicParams> {
       }) as Generated & { halted?: string; haltedMsg?: string };
       spent = generated.neurons;
     }
+    generated.topic = normalizeTopic(generated.topic);
 
     const checked = await step.do("validate", async () => {
       await mark("validate", "schema + 六维能力矩阵复核中…");
